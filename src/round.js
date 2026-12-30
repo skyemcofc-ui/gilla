@@ -1,0 +1,365 @@
+// Partida: lobby -> [voto -> revelação -> caçada -> resultado] x rodadas -> fim.
+// Dois modos: 'monster' (um monstro caça e arranca partes) e 'tag' (quem é tocado vira pegador).
+// Pura simulação. Quem chama fornece os comandos dos humanos (stepHuman) e o relógio (step).
+import { GAME } from '../config/game.js';
+import { MAPS } from './mapdata.js';
+import { createMap } from './meshmap.js';
+import { Player } from './player.js';
+import { MonsterBag, Sonar, Mako, findTagged, aimedPart, partGone, partBit, canMove, PARTS } from './monster.js';
+import { LOST } from './movement.js';
+import { BotBrain } from './bots.js';
+import { makeRng, v3, copy, dist, yawOf, sub } from './vec.js';
+
+const MAIN = MAPS.flatMap((m, i) => (m.main ? [i] : []));
+export const MODES = ['monster', 'tag'];
+const BOT_NAMES = ['Tião', 'Bugre', 'Nara', 'Zeca', 'Moema', 'Faísca', 'Cotia'];
+
+export class Match {
+  constructor(seed = (Math.random() * 2 ** 32) >>> 0) {
+    this.rng = makeRng(seed);
+    this.players = [];
+    this.nextId = 1;
+    this.phase = 'lobby'; this.time = 0; this.round = 0;
+    this.mode = 'monster';
+    this.map = null; this.mako = null; this.monster = null;
+    this.hold = null;            // presa na mão do monstro: { prey, hand, time, part, pull, ready }
+    this.sonar = new Sonar();
+    this.votes = new Map(); this.voteWinner = null;
+    this.bag = new MonsterBag(this.rng);
+    this.result = null;
+    this.events = [];            // esvaziado por quem transmite/desenha
+    this.fillBots();
+  }
+
+  emit(type, data = {}) { this.events.push({ type, ...data }); }
+  player(id) { return this.players.find((p) => p.id === id); }
+  get humans() { return this.players.filter((p) => !p.isBot); }
+
+  // ---------------------------------------------------------------- vagas
+
+  #newPlayer(name, isBot) {
+    let seat = 0;
+    while (this.players.some((p) => p.seat === seat)) seat++;
+    const p = new Player({ id: this.nextId++, name, isBot, seat });
+    if (isBot) p.brain = new BotBrain(this.rng);
+    this.players.push(p);
+    return p;
+  }
+
+  /** Mantém matchSize participantes: cria bots nas vagas livres e tira os que sobram. */
+  fillBots() {
+    while (this.players.length < GAME.matchSize) {
+      const used = new Set(this.players.map((p) => p.name));
+      this.#newPlayer(BOT_NAMES.find((n) => !used.has(n)) ?? 'Bot', true);
+    }
+    while (this.players.length > GAME.matchSize) {
+      const i = this.players.findLastIndex((p) => p.isBot);
+      if (i < 0) break;
+      this.players.splice(i, 1);
+    }
+  }
+
+  /** Humano entra: assume o corpo de um bot (de preferência vivo) ou ganha uma vaga nova. */
+  addHuman(name) {
+    if (this.humans.length >= GAME.maxHumans) return null;
+    const bots = this.players.filter((p) => p.isBot);
+    const bot = bots.find((p) => p.alive && !p.isMonster) ?? bots.find((p) => !p.isMonster) ?? bots[0];
+    let p = bot;
+    if (bot) { bot.isBot = false; bot.brain = null; bot.name = name; bot.resetMatch(); }
+    else p = this.#newPlayer(name, false);     // entra assistindo até a próxima rodada
+    this.emit('joined', { by: p.id, name });
+    return p;
+  }
+
+  /** Humano sai: um bot assume o corpo no mesmo lugar. */
+  removeHuman(p) {
+    this.emit('left', { by: p.id, name: p.name });
+    if (this.players.length > GAME.matchSize && !p.alive) { this.players.splice(this.players.indexOf(p), 1); return; }
+    const used = new Set(this.players.map((x) => x.name));
+    p.isBot = true; p.name = BOT_NAMES.find((n) => !used.has(n)) ?? 'Bot';
+    p.brain = new BotBrain(this.rng);
+  }
+
+  // ---------------------------------------------------------------- fases
+
+  get isTag() { return this.mode === 'tag'; }
+  get rounds() { return this.isTag ? GAME.tag.rounds : GAME.rounds; }
+
+  /** Só entre partidas. */
+  setMode(mode) {
+    if (MODES.includes(mode) && (this.phase === 'lobby' || this.phase === 'end')) this.mode = mode;
+  }
+
+  /** Caçador vivo mais perto de p: de quem uma presa foge. */
+  threatTo(p) {
+    let best = this.monster, bd = Infinity;
+    for (const x of this.players) {
+      const d = x.isMonster && x.alive && x !== p ? dist(x.move.pos, p.move.pos) : Infinity;
+      if (d < bd) { bd = d; best = x; }
+    }
+    return best;
+  }
+
+  start(mode = this.mode) {
+    if (this.phase !== 'lobby' && this.phase !== 'end') return;
+    this.setMode(mode);
+    this.round = 0;
+    for (const p of this.players) p.resetMatch();
+    this.#beginVote();
+  }
+
+  #beginVote() {
+    this.phase = 'vote'; this.time = GAME.voteTime;
+    this.votes = new Map(); this.voteWinner = null; this.result = null;
+    this.botVotes = this.players.filter((p) => p.isBot).map((p) => ({ p, at: GAME.voteTime - 1 - this.rng() * 4 }));
+    for (const p of this.players) p.move.frozen = true;
+    this.emit('vote');
+  }
+
+  vote(p, index) {
+    if (this.phase !== 'vote' || this.voteWinner !== null || !MAPS[index]) return;
+    this.votes.set(p.id, index);
+  }
+
+  tally() {
+    const n = MAPS.map((_, i) => [...this.votes.values()].filter((v) => v === i).length);
+    const top = Math.max(...n), tied = top ? n.map((v, i) => (v === top ? i : -1)).filter((i) => i >= 0) : MAIN;
+    return tied[Math.floor(this.rng() * tied.length)];
+  }
+
+  #beginReveal() {
+    this.round++;
+    this.fillBots();
+    this.map = createMap(MAPS[this.voteWinner].id, { dry: this.isTag });
+    // No Tag é só perseguição: sem itens, sem sonar e com a área do Mako fechada.
+    this.mako = this.isTag || !this.map.water.length ? null : new Mako(this.map, this.round);
+    if (this.isTag) for (const it of this.map.items) it.state = 'done';
+    this.sonar.reset(); this.hold = null; this.pause = 0;
+    this.monster = this.bag.pick(this.players);
+    const { prey, monster } = this.map.spawns;
+    let i = 0;
+    for (const p of this.players) {
+      const isM = p === this.monster, n = isM ? 0 : i++;
+      const base = isM ? monster[0] : prey[n % prey.length];
+      const off = Math.floor(n / prey.length) * 0.8;     // mais gente que pontos: abre espaço
+      const pos = v3(base.x + off, base.y + 0.02, base.z);
+      const c = v3(this.map.W, 0, this.map.H);
+      p.spawn(pos, yawOf(sub(c, pos)), isM);
+      if (this.isTag) p.move.speedMult = isM ? GAME.tag.speedMult : 1;
+      p.move.frozen = isM;
+      p.brain?.reset();
+    }
+    this.phase = 'reveal'; this.time = this.isTag ? GAME.tag.revealTime : GAME.revealTime;
+    this.emit('reveal', { by: this.monster.id });
+  }
+
+  #beginHunt() {
+    this.phase = 'hunt'; this.time = this.isTag ? GAME.tag.huntTime : GAME.huntTime;
+    this.#updateFrozen();
+    this.emit('hunt');
+  }
+
+  #endHunt(winner) {
+    this.phase = 'result'; this.time = GAME.resultTime;
+    this.hold = null; this.pause = 0;
+    for (const p of this.players) p.stun = 0;
+    this.#updateFrozen();
+    this.result = { winner, survivors: this.players.filter((p) => p.alive && !p.isMonster).map((p) => p.id) };
+    if (this.isTag) for (const id of this.result.survivors) this.player(id).score += GAME.tag.pointsLast;
+    this.emit('result', { winner });
+  }
+
+  // ---------------------------------------------------------------- passo
+
+  /** Um comando de um humano (o servidor chama uma vez por comando recebido). */
+  stepHuman(p, input, dt) {
+    if (this.playing && p.alive) this.#stepPlayer(p, input, dt);
+  }
+
+  get playing() { return this.map !== null && (this.phase === 'reveal' || this.phase === 'hunt' || this.phase === 'result'); }
+
+  #stepPlayer(p, input, dt) {
+    for (const e of p.step(input, this.map.world, dt)) {
+      if (e.type === 'break') {
+        const w = this.map.breakWindow(e.box);
+        if (w) { p.noise = 24; this.emit('glass', { pos: copy(e.point), window: w.id, by: p.id }); }
+      } else if (e.type !== 'release') {
+        this.emit(e.type, { by: p.id, pos: copy(p.move.pos), speed: e.speed ?? 0 });
+      }
+    }
+    if (this.map.isMesh) {                 // escapou por uma fresta da malha: volta para onde pisou por último
+      if (p.move.onGround) p.safe = copy(p.move.pos);
+      else if (p.move.pos.y < this.map.data.bottom && p.safe) { p.move.pos = copy(p.safe); p.move.vel = v3(); }
+    }
+    if (input.use && !p.move.frozen) this.interact(p);
+    if (this.hold && p === this.monster && this.phase === 'hunt') this.#stepHold(input, dt);
+  }
+
+  // ---------------------------------------------------------------- presa na mão
+
+  #grab({ prey, hand }) {
+    this.hold = { prey, hand, time: 0, part: 0, pull: 0, ready: false };
+    prey.move.vel = v3();
+    this.#updateFrozen();
+    this.emit('grab', { by: this.monster.id, target: prey.id, pos: copy(prey.move.pos) });
+  }
+
+  /**
+   * O monstro segura com o botão que usou para pegar. A outra mão puxa a parte que está na mira
+   * (ou a das teclas 1/2/3) até ela sair. Soltou, demorou ou se afastou: a presa escapa.
+   */
+  #stepHold(input, dt) {
+    const h = this.hold, cfg = GAME.hold, m = this.monster.move, s = h.prey.move;
+    const dx = s.pos.x - m.pos.x, dz = s.pos.z - m.pos.z, d = Math.hypot(dx, dz) || 0.01;
+    h.time += dt;
+    if (!h.prey.alive) { this.hold = null; this.#updateFrozen(); return; }
+    if (!input.hands[h.hand].held || h.time > cfg.maxTime || d > cfg.breakDistance || (h.time > cfg.fallTime && Math.abs(s.pos.y - m.pos.y) > cfg.maxRise + 0.2)) { this.#drop(); return; }
+
+    // Traz a presa para a frente do corpo, sem atravessar parede.
+    const want = (cfg.distance - d) / d, k = Math.min(1, dt * 8);
+    this.map.world.moveBody(s, dx * want * k, 0, dz * want * k, 0);
+
+    const pulling = input.part > 0 || input.hands[1 - h.hand].held;
+    if (!pulling) { h.ready = true; h.pull = 0; }          // cada parte pede um puxão novo
+    if (!pulling || h.pull === 0) h.part = input.part && !partGone(s.lost, input.part) ? input.part : aimedPart(m.pos, m.yaw, m.pitch, s.pos, s.lost);
+    if (!pulling || !h.ready) return;
+    h.pull += dt / (h.part === 3 ? cfg.tearHead : cfg.tearArm);
+    if (h.pull >= 1) this.#tear(h);
+  }
+
+  #tear(h) {
+    const p = h.prey, s = p.move;
+    s.lost |= partBit(h.part);
+    this.emit('tear', { by: this.monster.id, target: p.id, part: PARTS[h.part], pos: copy(s.pos) });
+    h.pull = 0; h.ready = false;
+    if (h.part === 3) this.eliminate(p, 'monster');
+    else if (!canMove(p)) { this.monster.catches++; this.#dropItems(p); } else return;      // com um braço só, continua na mão
+    this.hold = null; this.pause = GAME.catchPause; this.monster.tagCooldown = GAME.tagCooldown;
+    this.#updateFrozen();
+  }
+
+  #drop() {
+    const p = this.hold.prey;
+    this.hold = null; this.pause = GAME.hold.dropPause; this.monster.tagCooldown = GAME.hold.dropCooldown;
+    this.#updateFrozen();
+    this.emit('drop', { by: this.monster.id, target: p.id, pos: copy(p.move.pos) });
+  }
+
+  #updateFrozen() {
+    for (const p of this.players) {
+      if (!p.alive) continue;
+      p.move.frozen = p.isMonster ? this.hold !== null || this.pause > 0 || p.stun > 0 : this.hold?.prey === p || !canMove(p);
+    }
+  }
+
+  interact(p) {
+    const t = this.map.findInteractable(p);
+    if (!t) return;
+    if (t.kind === 'item') {
+      const it = t.ref;
+      it.state = 'carried'; it.by = p.id; this.map.version++;
+      if (it.kind === 'card') p.hasCard = true; else p.carrying.push(it);
+      this.emit('pickup', { by: p.id, item: it.kind, pos: copy(it.pos) });
+    } else if (t.kind === 'door') this.useDoor(p, t.ref);
+    else if (t.kind === 'recycler') this.recycle(p);
+  }
+
+  useDoor(p, door) {
+    const e = this.map.toggleDoor(door, p);
+    if (!e) return;
+    if (e.type !== 'locked') p.noise = 20;                // porta de perigo faz barulho
+    this.emit(e.type, { ...e, door: door.id });
+  }
+
+  recycle(p) {
+    if (!p.carrying.length) return;
+    let points = 0;
+    for (const it of p.carrying) {
+      it.state = 'done'; points += GAME.itemValue[it.kind];
+      if (it.kind === 'gold') p.gold++; else p.diamonds++;
+    }
+    p.carrying = []; p.score += points; this.map.version++;
+    this.emit('recycled', { by: p.id, points, pos: copy(this.map.recycler.pos) });
+  }
+
+  #dropItems(p) {
+    const s = p.move, y = s.waterDepth > 0 ? s.pos.y + s.waterDepth + 0.05 : s.pos.y;      // na água, boia
+    for (const it of p.carrying) this.map.dropItem(it, v3(s.pos.x + this.rng() - 0.5, y, s.pos.z + this.rng() - 0.5));
+    const card = p.hasCard && this.map.items.find((i) => i.kind === 'card' && i.by === p.id);
+    if (card) this.map.dropItem(card, v3(s.pos.x, y, s.pos.z));
+    p.carrying = []; p.hasCard = false;
+  }
+
+  eliminate(p, cause) {
+    if (cause === 'monster' && canMove(p)) this.monster.catches++;      // sem os braços já tinha contado
+    p.alive = false;
+    this.#dropItems(p);
+    this.emit('caught', { by: p.id, cause, pos: copy(p.move.pos) });
+  }
+
+  step(dt) {
+    if (this.phase === 'lobby') return;
+    this.time = Math.max(0, this.time - dt);
+    if (this.phase === 'vote') this.#stepVote();
+    else if (this.playing) {
+      this.map.step(dt, this.players);
+      for (const p of this.players) {
+        p.tagCooldown = Math.max(0, p.tagCooldown - dt);
+        if (p.isBot && p.alive) this.#stepPlayer(p, p.brain.think(p, this, dt), dt);
+      }
+      if (this.phase === 'hunt') { if (this.isTag) this.#stepTag(dt); else this.#stepHunt(dt); }
+      else if (this.phase === 'reveal' && this.time === 0) this.#beginHunt();
+      else if (this.phase === 'result' && this.time === 0) {
+        if (this.round >= this.rounds) { this.phase = 'end'; this.time = GAME.endTime; this.emit('end'); } else this.#beginVote();
+      }
+    } else if (this.phase === 'end' && this.time === 0) { this.phase = 'lobby'; this.map = null; }
+  }
+
+  #stepVote() {
+    if (this.voteWinner !== null) { if (this.time === 0) this.#beginReveal(); return; }
+    for (const v of this.botVotes) if (this.time <= v.at) { this.vote(v.p, MAIN[Math.floor(this.rng() * MAIN.length)]); v.at = -1; }      // bots ficam nos mapas principais
+    const all = this.players.every((p) => this.votes.has(p.id));
+    if (this.time > 0 && !all) return;
+    this.voteWinner = this.tally(); this.time = 1.8;       // mostra o vencedor antes de carregar
+    this.emit('voted', { map: MAPS[this.voteWinner].id });
+  }
+
+  /** Modo Tag: qualquer pegador que encosta a mão passa a vez adiante, e continua pegador. */
+  #stepTag(dt) {
+    for (const p of this.players) p.stun = Math.max(0, p.stun - dt);
+    this.#updateFrozen();
+    const runners = () => this.players.filter((p) => p.alive && !p.isMonster);
+    for (const by of this.players.filter((p) => p.alive && p.isMonster && p.stun === 0)) {
+      const free = runners();
+      if (free.length < 2) break;
+      const hit = findTagged(by, free, this.map.world);
+      if (!hit) continue;
+      const p = hit.prey;
+      p.isMonster = true; p.stun = GAME.tag.stun; p.move.speedMult = GAME.tag.speedMult;
+      p.brain?.reset();
+      by.tagCooldown = GAME.tag.cooldown; by.catches++; by.score += GAME.tag.pointsTag;
+      this.emit('tagged', { by: by.id, target: p.id, pos: copy(p.move.pos) });
+      this.#updateFrozen();
+    }
+    if (runners().length < 2 || this.time === 0) this.#endHunt('prey');
+  }
+
+  #stepHunt(dt) {
+    if (this.sonar.step(dt)) this.emit('sonar', { pos: copy(this.monster.move.pos) });
+
+    const mako = this.mako?.step(dt, this.players);
+    if (mako?.started) this.emit('mako', { by: mako.started.id });
+    if (mako?.caught) this.eliminate(mako.caught, 'mako');
+
+    if (this.pause > 0) {
+      this.pause -= dt;
+      if (this.pause <= 0) this.#updateFrozen();
+    } else if (!this.hold) {
+      const hit = findTagged(this.monster, this.players, this.map.world);
+      if (hit) this.#grab(hit);
+    }
+
+    if (!this.players.some((p) => !p.isMonster && canMove(p))) this.#endHunt('monster');
+    else if (this.time === 0) this.#endHunt('prey');
+  }
+}

@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gilla: protótipo</title>
+<link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="src/style.css">
+<script type="importmap">
+{ "imports": { "three": "./vendor/three/three.module.js", "three/addons/": "./vendor/three/addons/" } }
+</script>
+</head>
+<body>
+<canvas id="view"></canvas>
+<div id="grime" aria-hidden="true"></div>
+<div id="black" aria-hidden="true"></div>
+
+<main id="hud" hidden>
+  <section id="who"></section>
+  <section id="clock">
+    <div id="time">2:00</div>
+    <div id="phase"></div>
+    <div id="sonar"><span id="sonar-text"></span><i id="sonar-bar"></i></div>
+  </section>
+  <section id="score" aria-label="Placar de itens"></section>
+  <div id="cross"><b id="hand-l"></b><b id="hand-r"></b></div>
+  <div id="prompt"></div>
+  <div id="alert" role="status"></div>
+  <ol id="feed"></ol>
+  <section id="speed"><span id="speed-num">0,0</span> m/s<span id="bhop"></span><span id="speed-bar"><i></i></span></section>
+  <section id="bag"></section>
+  <p id="wound" hidden></p>
+  <section id="hold" hidden>
+    <header><strong id="hold-title"></strong><span id="hold-left"></span></header>
+    <ol id="hold-parts"></ol>
+    <p id="hold-hint"></p>
+  </section>
+  <div id="spectate" hidden></div>
+</main>
+
+<section id="vote" class="panel" hidden>
+  <h2>Próximo mapa</h2>
+  <p id="vote-info"></p>
+  <div id="vote-cards"></div>
+</section>
+
+<section id="result" class="panel" hidden></section>
+
+<section id="pause" class="panel" hidden>
+  <h2 id="pause-title">Pausado</h2>
+  <p id="pause-text"></p>
+  <div class="row"><button id="resume" type="button" class="main">Voltar ao jogo</button><button id="leave" type="button">Sair da partida</button></div>
+</section>
+
+<section id="lobby" class="panel" hidden>
+  <h2>Sala <span id="room-code"></span></h2>
+  <p id="room-link"></p>
+  <button id="copy" type="button">Copiar link</button>
+  <ul id="room-list"></ul>
+  <fieldset class="modes" id="lobby-modes">
+    <legend>Modo de jogo</legend>
+    <label><input type="radio" name="lobby-mode" value="monster" checked disabled><span><strong>Monstro</strong> Um caça e arranca partes; os outros reciclam ouro.</span></label>
+    <label><input type="radio" name="lobby-mode" value="tag" disabled><span><strong>Tag (pega-pega)</strong> Quem é tocado vira pegador; vence quem sobrar.</span></label>
+  </fieldset>
+  <div class="row"><button id="begin" type="button" class="main">Começar partida</button><button id="lobby-leave" type="button">Sair</button></div>
+  <p id="lobby-note"></p>
+</section>
+
+<section id="menu">
+  <div id="menu-in">
+    <h1>GILLA</h1>
+    <p class="lead">Quatro gorilas entram, um deles vai caçar os outros.</p>
+    <fieldset class="modes" id="modes">
+      <legend>Modo de jogo</legend>
+      <label><input type="radio" name="mode" value="monster" checked><span><strong>Monstro</strong> Um caça e arranca partes; os outros reciclam ouro.</span></label>
+      <label><input type="radio" name="mode" value="tag"><span><strong>Tag (pega-pega)</strong> Quem é tocado vira pegador; vence quem sobrar.</span></label>
+    </fieldset>
+    <label class="name">Seu nome <input id="name" maxlength="14" autocomplete="off" spellcheck="false"></label>
+    <button id="solo" type="button" class="main">Jogar sozinho com 3 bots</button>
+    <div class="row">
+      <button id="create" type="button">Criar sala</button>
+      <form id="join"><input id="code" maxlength="6" placeholder="Código" aria-label="Código da sala" autocomplete="off" spellcheck="false"><button>Entrar</button></form>
+    </div>
+    <p id="menu-error" role="alert"></p>
+    <dl id="keys">
+      <div><dt>W</dt><dd>andar para onde você olha; A e D curvam no ar</dd></div>
+      <div><dt>Espaço</dt><dd>pular; no ritmo, vira bhop</dd></div>
+      <div><dt>Botão esq. e dir.</dt><dd>cada um estica um braço; a mão agarra e puxa você. Alterne os dois (ou segure ambos) para correr e escalar</dd></div>
+      <div><dt>Os dois, olhando para cima</dt><dd>escalar</dd></div>
+      <div><dt>1 2 3</dt><dd>monstro com a presa na mão: braço esquerdo, direito ou cabeça</dd></div>
+      <div><dt>E</dt><dd>pegar, abrir, reciclar</dd></div>
+      <div><dt>Tab</dt><dd>auto-bhop</dd></div>
+      <div><dt>M</dt><dd>som</dd></div>
+    </dl>
+  </div>
+</section>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>

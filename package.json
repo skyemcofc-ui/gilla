@@ -1,0 +1,18 @@
+{
+  "name": "gilla-prototipo",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Protótipo de terror com movimentação por braços e bhop (Three.js, sem build)",
+  "scripts": {
+    "start": "node server.js",
+    "lan": "node server.js --lan",
+    "test": "node --test \"test/*.test.js\""
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "ws": "^8.23.4"
+  }
+}
