@@ -2,7 +2,7 @@
 // Carregam antes de qualquer partida: o import espera por eles, igual no servidor, nos testes e na página.
 import { TriMesh } from './meshworld.js';
 
-export const MESH_IDS = ['floresta', 'backrooms'];
+export const MESH_IDS = [];
 const inNode = typeof process !== 'undefined' && !!process.versions?.node;
 
 async function read(id) {

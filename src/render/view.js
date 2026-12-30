@@ -115,7 +115,7 @@ export class View {
     if (shared.uSonarR.value > 0) { shared.uSonarR.value += dt * 24; if (shared.uSonarR.value > 110) this.sonarOff(); }
 
     if (client?.map) this.setMap(client.map);
-    else if (!this.map) this.setMap(createMap('backrooms'));
+    else if (!this.map) this.setMap(createMap('base'));
 
     const live = client?.playing;
     if (live) this.#play(client, dt); else this.#idle(client, dt);

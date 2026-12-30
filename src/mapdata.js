@@ -8,14 +8,7 @@ export const CELL = 2;
 
 export const MAPS = [
   // Os dois principais são malhas (ver meshmap.js e tools/maps/): não têm planta em texto.
-  {
-    id: 'floresta', name: 'Floresta', main: true, blurb: 'Árvores gigantes para escalar, caverna e cânion.', thumb: 'assets/maps/floresta.jpg',
-    lamp: 0xffd9a0, accent: 0xff9a4a, fog: 0x1b2a33,
-  },
-  {
-    id: 'backrooms', name: 'Backrooms', main: true, blurb: 'Labirinto amarelo, sala do ouro e salão alagado.', thumb: 'assets/maps/backrooms.jpg',
-    lamp: 0xfff0b8, accent: 0xffd84a, fog: 0x2a2614,
-  },
+  
   {
     id: 'base', name: 'Base Abandonada', blurb: 'Salas pequenas, muitas portas, dois corredores longos.',
     lamp: 0xffb066, accent: 0xff7a2e, fog: 0x0b0d10,
