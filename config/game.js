@@ -8,6 +8,7 @@ export const GAME = {
 
   rounds: 7,
   voteTime: 9,
+  chosenTime: 5,            // espera entre rodadas quando o dono da sala já escolheu o mapa
   revealTime: 6,            // presas correm, monstro fica parado
   huntTime: 120,
   resultTime: 7,
@@ -16,21 +17,28 @@ export const GAME = {
   sonarInterval: 45,
   sonarDuration: 4,
 
-  tagReach: 1.7,            // alcance do golpe do monstro
+  tagReach: 1.7,            // modo Tag: alcance da mão do pegador
   tagBodyDistance: 0.85,    // colado na presa a mão pega sem precisar mirar
   tagCone: 0.45,            // cosseno mínimo entre a mira e a presa
-  tagCooldown: 0.6,
-  catchPause: 1.4,          // o monstro fica parado depois de tirar alguém da rodada
+  catchPause: 0.9,          // o monstro fica parado depois de tirar alguém da rodada
   hold: {                   // presa na mão do monstro
-    maxTime: 5,             // s até ela escapar sozinha
-    tearArm: 0.8,           // s puxando para arrancar um braço
-    tearHead: 1.5,          // e a cabeça, que elimina na hora
+    reach: 2.1,             // m: o F aparece e agarra a esta distância
+    cone: 0.2,              // cosseno mínimo entre a mira e a presa: basta estar mais ou menos à frente
+    slack: 0.45,            // m a mais no servidor: na tela a presa aparece um pouco atrasada
+    buffer: 0.25,           // s: F apertado um instante antes ainda vale
+    graspTime: 1,           // s depois do F para segurar um botão do mouse, senão ela cai da mão
+    tearArm: 1.15,          // s puxando para arrancar um braço
+    tearHead: 2.3,          // e a cabeça, que elimina na hora
+    clickGain: 0.111,       // presa: quanto cada clique enche o esforço (1 = escapou)
+    clickDecay: 0.389,      // quanto ele perde por segundo: menos de 4 cliques por segundo não sai do lugar
+    clickRate: 8,           // cliques por segundo que contam, no máximo: escapar leva pelo menos 2 s
+    botClicks: [3, 8],      // cliques por segundo de uma presa bot (sorteado a cada vez)
     distance: 1.2,          // m à frente do monstro
     maxRise: 1.7,           // diferença de altura máxima para pegar e segurar
     breakDistance: 2.6,     // afastou mais que isto: escapou
-    fallTime: 0.7,          // recém-pega no ar: os dois ainda caem, a altura não conta
-    dropPause: 0.9,         // vantagem de quem escapa
-    dropCooldown: 1.5,
+    liftTime: 0.7,          // tempo para puxar a presa até a altura do monstro
+    dropPause: 0.9,         // o monstro soltou: s parado
+    escapePause: 1.4,       // a presa escapou: s de vantagem
   },
 
   tag: {                    // modo Tag: quem é pego vira pegador; vence quem sobrar por último

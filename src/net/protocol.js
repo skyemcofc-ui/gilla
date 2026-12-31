@@ -9,8 +9,8 @@ const num = (x, a, b) => (Number.isFinite(x) ? clamp(x, a, b) : 0);
 
 // ---------------------------------------------------------------- comandos (cliente -> servidor)
 // [seq, frente, lado, yaw, pitch, bits, dragX, dragY, xr?]   bits: ver FLAGS
-const FLAGS = { jumpPressed: 1, jumpHeld: 2, autoBhop: 4, use: 8, left: 16, right: 32 };
-const PART_SHIFT = 6;
+const FLAGS = { jumpPressed: 1, jumpHeld: 2, autoBhop: 4, use: 8, left: 16, right: 32, grab: 256 };
+const PART_SHIFT = 6, CLICK_SHIFT = 9;          // 2 bits cada: parte escolhida e cliques desde o último comando
 
 /**
  * O cliente arredonda ANTES de simular (packInput + unpackInput), para prever com exatamente os
@@ -24,7 +24,9 @@ export function packInput(seq, i) {
   if (i.use) bits |= FLAGS.use;
   if (i.hands[0].held) bits |= FLAGS.left;
   if (i.hands[1].held) bits |= FLAGS.right;
+  if (i.grab) bits |= FLAGS.grab;
   bits |= ((i.part ?? 0) & 3) << PART_SHIFT;            // monstro: parte escolhida por tecla
+  bits |= Math.min(3, i.clicks ?? 0) << CLICK_SHIFT;     // presa se debatendo
   const m = [seq, r4(i.forward), r4(i.strafe), r4(i.yaw), r4(i.pitch), bits, r4(i.hands[0].dragX || 0), r4(i.hands[0].dragY || 0)];
   // WebXR: cada mão manda o próprio deslocamento e raio, em vez do arrasto único do mouse.
   if (i.hands.some((h) => h.delta || h.ray)) {
@@ -57,7 +59,8 @@ export function unpackInput(m) {
     seq: m[0], forward: num(m[1], -1, 1), strafe: num(m[2], -1, 1),
     yaw: num(m[3], -10, 10), pitch: num(m[4], -1.56, 1.56),
     jumpPressed: !!(bits & FLAGS.jumpPressed), jumpHeld: !!(bits & FLAGS.jumpHeld),
-    autoBhop: !!(bits & FLAGS.autoBhop), use: !!(bits & FLAGS.use), part: (bits >> PART_SHIFT) & 3, hands,
+    autoBhop: !!(bits & FLAGS.autoBhop), use: !!(bits & FLAGS.use), grab: !!(bits & FLAGS.grab),
+    part: (bits >> PART_SHIFT) & 3, clicks: (bits >> CLICK_SHIFT) & 3, hands,
   };
 }
 
@@ -136,7 +139,7 @@ export function packPlayer(p) {
 export function packSnapshot(match) {
   const m = match.map, h = match.hold;
   return {
-    hd: h ? [h.prey.id, h.hand, h.part, r3(h.pull), r3(Math.max(0, GAME.hold.maxTime - h.time))] : null,
+    hd: h ? [h.prey.id, h.hand, h.part, r3(h.pull), r3(h.effort), h.firm ? 1 : 0] : null,
     ph: match.phase, tm: r3(match.time), sn: r3(match.sonar.next), sa: r3(match.sonar.active),
     pl: match.players.map(packPlayer),
     pf: m ? m.platforms.map((p) => r5(p.sink)) : [],
@@ -152,6 +155,7 @@ export function packInfo(match) {
     round: match.round, map: m?.id ?? null, monster: match.isTag ? 0 : match.monster?.id ?? 0,
     mode: match.mode, rounds: match.rounds, first: match.monster?.id ?? 0,
     votes: [...match.votes], winner: match.voteWinner, result: match.result,
+    pick: { map: match.choice.map, hunter: match.chosenHunter?.id ?? 0 },
     roster: match.players.map((p) => ({
       id: p.id, name: p.name, bot: p.isBot, seat: p.seat, score: p.score, gold: p.gold, diamonds: p.diamonds,
       catches: p.catches, carrying: p.carrying.map((i) => i.kind), card: p.hasCard,

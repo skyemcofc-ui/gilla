@@ -26,7 +26,7 @@ export class Player {
     this.move = createMoveState(pos, yaw);
     this.move.speedMult = isMonster ? MOVEMENT.monsterSpeedMult : 1;
     this.isMonster = isMonster; this.alive = true;
-    this.carrying = []; this.hasCard = false; this.noise = 0; this.tagCooldown = 0; this.stun = 0; this.safe = null;
+    this.carrying = []; this.hasCard = false; this.noise = 0; this.tagCooldown = 0; this.stun = 0; this.safe = null; this.grabWish = 0;
   }
 
   step(input, world, dt) {

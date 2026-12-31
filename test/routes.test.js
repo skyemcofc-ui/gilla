@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { GAME } from '../config/game.js';
 import { Match } from '../src/round.js';
 import { GameMap } from '../src/map.js';
-import { MAPS } from '../src/mapdata.js';
+import { PLAN_MAPS } from './helpers.js';
 import { v3, copy } from '../src/vec.js';
 
 const DT = GAME.fixedStep;
@@ -27,7 +27,7 @@ function drive(mapId, seed, from, edge) {
   return false;
 }
 
-for (const def of MAPS) {
+for (const def of PLAN_MAPS) {
   test(`rotas ${def.id}: um bot completa cada subida, salto e queda`, () => {
     const failed = [], count = { climb: 0, jump: 0, drop: 0 };
     let seed = 0;
@@ -42,7 +42,7 @@ for (const def of MAPS) {
 }
 
 test('nó mais próximo: em cima da escotilha é o piso em volta; em cima da máquina, a própria máquina', () => {
-  for (const def of MAPS) {
+  for (const def of PLAN_MAPS) {
     const map = new GameMap(def.id), near = (p, y) => map.nav.nearest(v3(p.x, y, p.z));
     assert.equal(near(map.hatch.pos, 0).level, 0, def.id);
     assert.equal(near(map.hatch.pos, -5).kind, 'shaft', def.id);

@@ -14,6 +14,7 @@ export const furMaterial = (assets, look, light) => {
   return lit({ map: t.map, normalMap: t.normalMap, color: monster ? 0x4a3f42 : look.color, roughness: monster ? 0.55 : 0.9 }, light, { ember: monster ? null : assets.textures.ember.map });
 };
 
+export const ARM_STUMP = 1.22;              // o toco nasce na medida do pescoço; no ombro ele é maior
 let shapes = null;
 const shape = () => (shapes ??= {
   sleeve: squareTube([[0.104, -0.09], [0.108, 0], [0.104, 0.075]], 0.035),
@@ -100,6 +101,7 @@ export class Pieces {
     arm.pose(b.copy(a).multiplyScalar(-half), c.copy(a).multiplyScalar(half), src.fingers, src.back, 1);
     const end = makeStump(this.assets, look, light, owned, fur);
     end.position.copy(a).multiplyScalar(-half - 0.02); end.quaternion.setFromUnitVectors(UP, b.copy(a).negate());
+    end.scale.setScalar(ARM_STUMP);
     group.add(arm.group, end);
     return this.#release({ group, owned, light, axis: a.clone(), radius: 0.1 }, push, sample);
   }

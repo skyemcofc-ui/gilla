@@ -2,18 +2,22 @@
 // Carregam antes de qualquer partida: o import espera por eles, igual no servidor, nos testes e na página.
 import { TriMesh } from './meshworld.js';
 
-export const MESH_IDS = [];
+export const MESH_IDS = ['floresta', 'backrooms'];
 const inNode = typeof process !== 'undefined' && !!process.versions?.node;
 
 async function read(id) {
-  const url = new URL(`../assets/maps/${id}.sim.bin`, import.meta.url);
-  if (inNode) {
-    const { readFile } = await import('node:fs/promises'), b = await readFile(url);
-    return b.buffer.slice(b.byteOffset, b.byteOffset + b.length);
-  }
+  const url = new URL(`../assets/maps/${id}.sim.bin.gz`, import.meta.url);
+  if (!inNode) return fetchGz(url);
+  const [{ readFile }, { gunzipSync }] = await Promise.all([import('node:fs/promises'), import('node:zlib')]);
+  const b = gunzipSync(await readFile(url));
+  return b.buffer.slice(b.byteOffset, b.byteOffset + b.length);
+}
+
+/** Baixa e descompacta. */
+export async function fetchGz(url) {
   const res = await fetch(url);
-  if (!res.ok) throw new Error(`Mapa ${id}: ${res.status}`);
-  return res.arrayBuffer();
+  if (!res.ok) throw new Error(`Arquivo de mapa ${url}: ${res.status}`);
+  return new Response(res.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
 }
 
 /** Arquivo = tamanho do cabeçalho, cabeçalho JSON e vetores; cada vetor é [tipo, início, quantidade]. */

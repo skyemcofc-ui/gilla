@@ -414,6 +414,38 @@ function ventilation(T, rng, { air = 420, ducts, fan = 14.5, blades = 5, hum = 0
 }
 
 const LAYERS = {
+  room_floresta(T) {
+    // Vento nas copas, que vem em ondas, e grilos espalhados longe, cada um no seu ritmo.
+    const dry = stereo('room_floresta', (rng) => {
+      const n = secs(T), w = wander(T, rng, 0.05, 0.2), fast = wander(T, rng, 0.6, 2.4), swell = (t) => 0.3 + 0.7 * clamp(0.5 + 0.6 * w(t % T)) ** 1.5;
+      const low = level(lp(noise(n, rng, 'pink', true), 420, true), 0.09), leaves = level(bp(noise(n, rng, 'white', true), 3200, 0.7, true), 0.05);
+      const y = each(low, (v, t, i) => v * swell(t) + leaves[i] * swell(t) ** 2 * (0.75 + 0.25 * fast(t)));
+      for (let k = 0; k < 5; k++) {
+        const f = rng.range(3900, 5200), every = T / round(T / rng.range(0.7, 1.4)), at = rng() * every, g = rng.range(0.0012, 0.004), on = wander(T, rng, 0.04, 0.12);
+        for (let i = 0; i < n; i++) {
+          const t = i / SR, u = (t + at) % every, pulse = u < 0.21 ? max(0, sin(PI * ((u / 0.035) % 1))) ** 2 : 0;      // seis batidas curtas e uma pausa
+          if (pulse) y[i] += g * pulse * clamp(0.6 + on(t)) * sin(TAU * f * t);
+        }
+      }
+      return y;
+    }, 0.9);
+    return dry;
+  },
+  room_backrooms(T) {
+    // Escritório vazio: zumbido de reator de lâmpada por cima do ar-condicionado.
+    const dry = stereo('room_backrooms', (rng) => {
+      const y = ventilation(T, rng, { air: 300, ducts: [[96, 10, 0.025], [178, 16, 0.014]], fan: 9.1, blades: 5, hum: 0.03, fanGain: 0.014 });
+      const w = wander(T, rng, 0.05, 0.25), ph = [0, 1, 2, 3, 4].map(() => rng() * TAU), buzz = level(bp(noise(y.length, rng, 'white', true), 5400, 3, true), 0.004);
+      return each(y, (v, t, i) => {
+        let s = 0; [4, 6, 8, 14, 20].forEach((h, k) => { s += sin(TAU * 60 * h * t + ph[k]) / (k + 1.5); });
+        return v + (0.016 * s + buzz[i] * abs(sin(TAU * 60 * t))) * (0.8 + 0.3 * w(t));
+      });
+    }, 0.9);
+    const rng = rngOf('room_backrooms.fx'), far = buf(T);
+    for (let i = 0; i < 5; i++) mix(far, modal(metal(rng.log(300, 900), PLATE.slice(0, 7), rng, { t60: 0.18 }), 0.3, rng), rng() * T, rng.range(0.015, 0.04), true);      // reator estalando
+    const wet = room(lp(far, 2400, true), hall(), { dry: 0.3, wet: 1.2, loop: true });
+    return dry.map((d, c) => sum(d, wet[c]));
+  },
   room_base(T) {
     const dry = stereo('room_base', (rng) => ventilation(T, rng, { air: 380, ducts: [[88, 9, 0.035], [131, 12, 0.03], [212, 14, 0.02], [342, 16, 0.012]], fan: 11.7, blades: 5, hum: 0.012, fanGain: 0.035 }));
     const rng = rngOf('room_base.fx'), far = buf(T);
@@ -838,9 +870,9 @@ function decode(path) {
 }
 
 // Volume de cada um, em LUFS; o equilíbrio final fica no gain da tabela.
-const LUFS = { room_base: -26, room_estacao: -26, room_reciclagem: -26, drone: -24, flooded: -24, underwater: -23, tension: -20, chase: -17, makoTheme: -17, monsterBreath: -22,
+const LUFS = { room_floresta: -26, room_backrooms: -26, room_base: -26, room_estacao: -26, room_reciclagem: -26, drone: -24, flooded: -24, underwater: -23, tension: -20, chase: -17, makoTheme: -17, monsterBreath: -22,
   monsterStep: -18, growl: -15, roar: -12, tagged: -15, makoWake: -15, makoHit: -13, sonar: -15, heartbeat: -19, omen: -15, groan: -20, pipe: -21, drip: -25, lamp: -24 };
-const QUALITY = { room_base: 2, room_estacao: 3, room_reciclagem: 3, drone: 2, flooded: 4, underwater: 2, tension: 4, chase: 5, makoTheme: 4 };
+const QUALITY = { room_floresta: 3, room_backrooms: 3, room_base: 2, room_estacao: 3, room_reciclagem: 3, drone: 2, flooded: 4, underwater: 2, tension: 4, chase: 5, makoTheme: 4 };
 
 const MUSIC = new Set(['tension', 'chase', 'makoTheme']);
 

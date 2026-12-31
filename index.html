@@ -32,15 +32,18 @@
   <p id="wound" hidden></p>
   <section id="hold" hidden>
     <header><strong id="hold-title"></strong><span id="hold-left"></span></header>
-    <ol id="hold-parts"></ol>
     <p id="hold-hint"></p>
+    <div id="hold-effort"><i></i></div>
+    <ol id="hold-parts"></ol>
   </section>
   <div id="spectate" hidden></div>
+  <div id="loading" role="status" hidden>Carregando o mapa…</div>
 </main>
 
 <section id="vote" class="panel" hidden>
   <h2>Próximo mapa</h2>
   <p id="vote-info"></p>
+  <div id="vote-picks" class="picks" hidden></div>
   <div id="vote-cards"></div>
 </section>
 
@@ -62,6 +65,7 @@
     <label><input type="radio" name="lobby-mode" value="monster" checked disabled><span><strong>Monstro</strong> Um caça e arranca partes; os outros reciclam ouro.</span></label>
     <label><input type="radio" name="lobby-mode" value="tag" disabled><span><strong>Tag (pega-pega)</strong> Quem é tocado vira pegador; vence quem sobrar.</span></label>
   </fieldset>
+  <div id="lobby-picks" class="picks"></div>
   <div class="row"><button id="begin" type="button" class="main">Começar partida</button><button id="lobby-leave" type="button">Sair</button></div>
   <p id="lobby-note"></p>
 </section>
@@ -83,11 +87,12 @@
     </div>
     <p id="menu-error" role="alert"></p>
     <dl id="keys">
-      <div><dt>W</dt><dd>andar para onde você olha; A e D curvam no ar</dd></div>
+      <div><dt>W A S D</dt><dd>andar para todos os lados; no ar, A e D curvam o pulo</dd></div>
       <div><dt>Espaço</dt><dd>pular; no ritmo, vira bhop</dd></div>
       <div><dt>Botão esq. e dir.</dt><dd>cada um estica um braço; a mão agarra e puxa você. Alterne os dois (ou segure ambos) para correr e escalar</dd></div>
       <div><dt>Os dois, olhando para cima</dt><dd>escalar</dd></div>
-      <div><dt>1 2 3</dt><dd>monstro com a presa na mão: braço esquerdo, direito ou cabeça</dd></div>
+      <div><dt>F</dt><dd>monstro: agarrar quem estiver perto. Depois segure um botão do mouse para não soltar, e puxe com o outro (ou 1, 2, 3)</dd></div>
+      <div><dt>Cliques rápidos</dt><dd>preso na mão do monstro: escapar</dd></div>
       <div><dt>E</dt><dd>pegar, abrir, reciclar</dd></div>
       <div><dt>Tab</dt><dd>auto-bhop</dd></div>
       <div><dt>M</dt><dd>som</dd></div>

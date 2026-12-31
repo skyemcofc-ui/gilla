@@ -4,7 +4,7 @@ import { GAME } from '../config/game.js';
 import { MOVEMENT } from '../config/movement.js';
 import { Mako, MonsterBag, Sonar, findTagged, makoAcceleration, makoSpeed } from '../src/monster.js';
 import { GameMap } from '../src/map.js';
-import { MAPS } from '../src/mapdata.js';
+import { PLAN_MAPS } from './helpers.js';
 import { Player } from '../src/player.js';
 import { makeRng, v3 } from '../src/vec.js';
 
@@ -88,7 +88,7 @@ test('sorteio do monstro não repete antes de todos passarem', () => {
   assert.equal(first.size, 4);
 });
 
-for (const def of MAPS) {
+for (const def of PLAN_MAPS) {
   test(`mapa ${def.id}: planta coerente, tudo alcançável e área inferior trancada`, () => {
     const w = def.upper[0].length;
     assert.equal(def.upper.length, def.lower.length);

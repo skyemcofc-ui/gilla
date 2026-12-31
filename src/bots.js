@@ -37,6 +37,7 @@ export class BotBrain {
     if (p.isMonster && match.hold) { this.#tear(p, match.hold, dt); return inp; }
     this.choice = null;
     if (p.move.frozen || p.move.lost !== this.lost) { this.path = []; this.climb = 0; this.lost = p.move.lost; }
+    if (match.hold?.prey === p) this.#struggle(match.hold, dt);
     if (p.move.frozen || match.phase === 'result') return inp;
     this.repath -= dt; this.decide -= dt; this.useCooldown -= dt;
     for (const [id, t] of this.bad) { if (t <= dt) this.bad.delete(id); else this.bad.set(id, t - dt); }
@@ -56,6 +57,14 @@ export class BotBrain {
     this.#turn(p, yawOf(sub(at, eye)), dt);
     this.inp.pitch = p.move.pitch + (Math.atan2(at.y - eye.y, distH(at, eye)) - p.move.pitch) * Math.min(1, dt * 8);
     if (hold.time > 0.35 && hold.ready) this.inp.part = part;
+  }
+
+  /** Preso na mão do monstro: clica num ritmo sorteado a cada vez, com um instante de susto antes. */
+  #struggle(hold, dt) {
+    const [a, b] = GAME.hold.botClicks;
+    if (this.heldIn !== hold) { this.heldIn = hold; this.clickRate = a + this.rng() * (b - a); this.nextClick = 0.35; }
+    this.nextClick -= dt;
+    if (this.nextClick <= 0) { this.nextClick += 1 / this.clickRate; this.inp.clicks = 1; }
   }
 
   #hunt(p, match, dt) {
@@ -109,7 +118,7 @@ export class BotBrain {
       this.#turn(p, yawOf(to), dt);
       this.inp.pitch = Math.atan2(target.move.pos.y + 0.75 - eye.y, Math.hypot(to.x, to.z));
       this.waited += dt;
-      if (this.waited > this.reaction) this.inp.hands[1].held = true;
+      if (this.waited > this.reaction) { if (match.isTag) this.inp.hands[1].held = true; else this.inp.grab = real < strikeRange(); }
     } else this.waited = 0;
   }
 
@@ -188,7 +197,10 @@ export class BotBrain {
       if (d < bd) { bd = d; best = { n, it }; }
     }
     if (best) { this.#goTo(p, match, best.n); this.itemNear = best.it.pos; }
-    else if (!this.path.length) this.#goTo(p, match, nav.list[Math.floor(this.rng() * nav.list.length)]);
+    else if (!this.path.length) {                      // nada para pegar: passeia, sem entrar na água
+      const n = nav.list[Math.floor(this.rng() * nav.list.length)];
+      if (n.kind !== 'water') this.#goTo(p, match, n);
+    }
   }
 
   // ---------------------------------------------------------------- caminho

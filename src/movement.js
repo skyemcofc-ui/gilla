@@ -457,11 +457,9 @@ export function stepMovement(s, input, world, dt, cfg = MOVEMENT) {
 
   const f = forwardH(s.yaw), r = rightH(s.yaw);
   const wantsJump = s.jumpBuffer > 0 || (input.autoBhop && input.jumpHeld);
-  // No chão só se anda para onde se olha: A/D valem no ar (bhop), na água e escalando; S só freia.
+  // W/A/S/D andam para todos os lados, relativos à câmera; as passadas de braço vão para onde se olha.
   const grounded = s.onGround || (s.airTime < cfg.coyoteTime && s.vel.y <= 0);
-  const walking = s.onGround && !s.swimming && !(wantsJump && !hanging);
-  const fw = walking ? Math.max(0, input.forward) : input.forward, sd = walking ? 0 : input.strafe;
-  const wish = v3(f.x * fw + r.x * sd, 0, f.z * fw + r.z * sd);
+  const wish = v3(f.x * input.forward + r.x * input.strafe, 0, f.z * input.forward + r.z * input.strafe);
   const wishLen = Math.min(1, lenH(wish)), wishDir = norm(wish);
   const run = cfg.runSpeed * s.speedMult * wishLen;
 

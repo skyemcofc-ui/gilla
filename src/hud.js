@@ -19,7 +19,6 @@ const the = (part) => (part === 3 ? 'a cabeça' : `o ${PART[part]}`);
 /** Partes que faltam a alguém, pelo último retrato. */
 const lostOf = (client, id) => ((client.snaps.at(-1)?.players.get(id)?.[1] ?? 0) >> 4) & 7;
 const list = (names) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} e ${names.at(-1)}`);
-const secs = (t) => `${Math.max(0, t).toFixed(1).replace('.', ',')} s`;
 
 /** Planta do mapa em miniatura; quem não tem planta nem foto fica só com o fundo. */
 function drawPlan(m) {
@@ -33,8 +32,8 @@ function drawPlan(m) {
 }
 
 export class Hud {
-  constructor({ onVote }) {
-    this.onVote = onVote;
+  constructor({ onVote, onPick }) {
+    this.onVote = onVote; this.onPick = onPick;
     this.last = {}; this.alertUntil = this.alertAt = 0;
     this.#buildVote();
     this.parts = [1, 2, 3].map((i) => {
@@ -96,6 +95,7 @@ export class Hud {
     this.#text('bhop', input.autoBhop ? 'auto-bhop' : '');
 
     this.#show('spectate', !client.controlling && !view.fall);
+    this.#show('loading', view.mapView?.ready === false);
     if (!client.controlling) {
       const dead = this.last.wasAlive === info.round;
       this.#text('spectate', `${dead ? 'Você está fora desta rodada.' : 'Você entra na próxima rodada.'} Assistindo pela câmera ${tag ? 'de' : 'do monstro:'} ${watched}`);
@@ -113,7 +113,7 @@ export class Hud {
     this.#set('who', `${info.monster}|${m?.name}|${client.id}|${phase}|${playing}`, () => {
       $('who').className = self ? 'self' : '';
       $('who').replaceChildren(self ? 'Você é o monstro' : `Monstro: ${m?.name ?? '?'}`,
-        el('small', { textContent: self ? (phase === 'reveal' ? 'Preso até a caçada começar.' : 'Segure um botão do mouse perto da presa.') : playing ? 'Fuja, esconda-se, recicle.' : '' }));
+        el('small', { textContent: self ? (phase === 'reveal' ? 'Preso até a caçada começar.' : 'Chegue perto e aperte F para agarrar.') : playing ? 'Fuja, esconda-se, recicle.' : '' }));
     });
   }
 
@@ -146,13 +146,14 @@ export class Hud {
 
   #hands(client, now) {
     this.#show('cross', client.controlling);
-    if (!client.controlling) { this.#set('prompt', '', () => $('prompt').replaceChildren()); return; }
+    if (!client.controlling) { this.#key('', ''); return; }
     const m = client.move;
     if (now > (this.reachAt ?? 0)) {                       // 12x por segundo basta
       this.reachAt = now + 0.08;
       this.reach = [0, 1].map((i) => !(m.lost & (1 << i)) && !!findGrab(client.map.world, m, i));
       const t = client.hold && (client.isHeld || client.isMonster) ? null : client.map.findInteractable({ move: m, carrying: client.me?.carrying ?? [], isMonster: client.isMonster });
-      this.#prompt(client, t);
+      const prey = client.preyInReach;
+      if (prey) this.#key('F', `agarrar ${this.name(client, prey)}`, true); else this.#prompt(client, t);
     }
     ['hand-l', 'hand-r'].forEach((id, i) => {
       const h = m.hands[i];
@@ -168,7 +169,15 @@ export class Hud {
       const d = t.ref;
       text = d.locked ? (client.me?.card ? 'abrir com a chave-cartão' : 'trancada: precisa da chave-cartão') : d.open ? 'fechar porta de perigo' : 'abrir porta de perigo';
     }
-    this.#set('prompt', text, (v) => $('prompt').replaceChildren(...(v ? [el('kbd', { textContent: 'E' }), v] : [])));
+    this.#key('E', text);
+  }
+
+  /** Tecla que serve para alguma coisa agora. strong: o aviso grande de agarrar. */
+  #key(key, text, strong = false) {
+    this.#set('prompt', text && `${key}|${text}`, (v) => {
+      $('prompt').replaceChildren(...(v ? [el('kbd', { textContent: key }), text] : []));
+      $('prompt').className = strong ? 'strong' : '';
+    });
   }
 
   /** Presa na mão: a escolha do monstro, o aviso de quem está preso e o que ficou faltando depois. */
@@ -186,10 +195,12 @@ export class Hud {
     const aim = client.aimedPart, gone = mine ? client.move.lost : lostOf(client, h.prey);
     this.#set('holdwho', `${mine}${h.prey}`, () => { $('hold').className = mine ? 'prey' : ''; });
     this.#text('hold-title', mine ? 'O monstro está segurando você' : `${this.name(client, h.prey)} na sua mão`);
-    this.#text('hold-left', `escapa em ${secs(h.left)}`);
+    const pulling = h.pull > 0 ? `Ele está puxando ${h.part === 3 ? 'sua cabeça' : `seu ${PART[h.part]}`}` : 'Ele está escolhendo o que arrancar';
+    this.#text('hold-left', mine ? pulling : h.effort > 0.02 ? 'tentando escapar' : '');
+    this.#set('effort', h.effort.toFixed(2), (v) => { $('hold-effort').firstElementChild.style.transform = `scaleX(${v})`; });
     const [grab, pull] = h.hand ? ['direito', 'esquerdo'] : ['esquerdo', 'direito'];
-    this.#text('hold-hint', mine ? (h.pull > 0 ? `Ele está puxando ${h.part === 3 ? 'sua cabeça' : `seu ${PART[h.part]}`}` : 'Ele está escolhendo o que arrancar.')
-      : `Segure o botão ${grab}, mire a parte e puxe com o ${pull} (ou 1, 2, 3).`);
+    this.#text('hold-hint', mine ? 'Clique sem parar, o mais rápido que puder, para escapar!'
+      : !h.firm ? 'Segure um botão do mouse agora, senão ela cai da sua mão!' : `Segure o botão ${grab}, mire a parte e puxe com o ${pull} (ou 1, 2, 3).`);
     this.parts.forEach(({ li, bar }, i) => {
       const part = i + 1, target = aim === part && (!mine || h.pull > 0);
       this.#set(`part${part}`, partGone(gone, part) ? 'gone' : target ? 'aim' : '', (v) => { li.className = v; });
@@ -249,9 +260,12 @@ export class Hud {
   /** grab, tear e drop. Quem está preso lê no painel; os outros, na lista de acontecimentos. */
   #holdEvent(e, client, now) {
     const who = this.name(client, e.by), prey = this.name(client, e.target), me = e.target === client.id;
-    if (e.type === 'grab') { if (!me && e.by !== client.id) this.feed(`${who} agarrou ${prey}`); return; }
+    if (e.type === 'grab') {
+      if (me) this.alert('Clique rápido para escapar!', 'danger', 1.6, now); else if (e.by !== client.id) this.feed(`${who} agarrou ${prey}`);
+      return;
+    }
     if (e.type === 'drop') {
-      if (me) this.alert((client.move.lost & LOST.arms) === LOST.arms ? 'O monstro soltou você' : 'Você escapou. Corra!', 'sonar', 1.3, now); else this.feed(`${prey} escapou`);
+      if (me) this.alert((client.move.lost & LOST.arms) === LOST.arms ? 'O monstro soltou você' : e.escaped ? 'Você escapou. Corra!' : 'Ele soltou você. Corra!', 'sonar', 1.3, now); else this.feed(e.escaped ? `${prey} escapou` : `${who} soltou ${prey}`);
       return;
     }
     const part = PART_OF[e.part], arms = lostOf(client, e.target) & LOST.arms;
@@ -285,11 +299,37 @@ export class Hud {
     });
   }
 
+  /** O dono da sala fixa o mapa e quem começa caçando; os outros veem o que ele escolheu. */
+  #picks(id, client) {
+    const { info } = client, host = client.isHost, box = $(id);
+    this.#set(id, JSON.stringify([info.pick, info.mode, client.id, host, info.roster.map((p) => [p.id, p.name, p.bot])]), () => {
+      const focus = box.contains(document.activeElement) ? document.activeElement.dataset.key : null;
+      const row = (title, field, options) => {
+        const name = `${id}-${field}`;
+        return el('div', { role: 'group', ariaLabel: title }, el('span', { textContent: title }), ...options.map(([value, text]) => {
+          const on = info.pick[field] === value, b = el('button', { type: 'button', textContent: text, disabled: !host, ariaPressed: String(on) });
+          b.dataset.key = `${name}-${value}`;
+          b.addEventListener('click', () => this.onPick({ [field]: value }));
+          return b;
+        }));
+      };
+      box.replaceChildren(
+        row('Mapa', 'map', [[null, 'Votação'], ...MAPS.map((m, i) => [i, m.name])]),
+        row(info.mode === 'tag' ? 'Começa pegando' : 'Monstro', 'hunter', [[0, 'Sorteio'], ...info.roster.map((p) => [p.id, p.name + (p.id === client.id ? ' (você)' : p.bot ? ' (bot)' : '')])]),
+      );
+      if (focus) [...box.querySelectorAll('button')].find((b) => b.dataset.key === focus)?.focus();
+    });
+  }
+
   #vote(client) {
-    const { info } = client, mine = info.votes.find(([id]) => id === client.id)?.[1];
-    this.#text('vote-info', info.winner !== null ? `Venceu: ${MAPS[info.winner].name}` : `Clique em um mapa ou aperte um número de 1 a ${MAPS.length}. ${Math.ceil(client.time)} s`);
-    this.#set('votes', JSON.stringify([info.votes, info.winner, mine]), () => this.cards.forEach(({ b, votes }, i) => {
-      b.className = `card-map${mine === i ? ' mine' : ''}${info.winner === i ? ' won' : ''}`;
+    const { info } = client, mine = info.votes.find(([id]) => id === client.id)?.[1], fixed = info.pick.map, left = `${Math.ceil(client.time)} s`;
+    const chosen = fixed === null ? '' : `${client.isHost ? 'Você' : 'O dono da sala'} escolheu ${MAPS[fixed].name}.`;
+    this.#text('vote-info', chosen ? `${chosen} ${left}` : info.winner !== null ? `Venceu: ${MAPS[info.winner].name}` : `Clique em um mapa ou aperte um número de 1 a ${MAPS.length}. ${left}`);
+    this.#show('vote-picks', client.isHost);
+    if (client.isHost) this.#picks('vote-picks', client);
+    this.#set('votes', JSON.stringify([info.votes, info.winner, mine, fixed, client.isHost]), () => this.cards.forEach(({ b, votes }, i) => {
+      b.className = `card-map${mine === i && fixed === null ? ' mine' : ''}${(fixed ?? info.winner) === i ? ' won' : ''}`;
+      b.disabled = fixed !== null && !client.isHost;
       votes.replaceChildren(...info.votes.filter(([, v]) => v === i).map(([id]) => {
         const p = info.roster.find((x) => x.id === id), dot = el('i', { title: p?.name ?? '' });
         dot.style.background = css(p?.seat ?? 0);
@@ -338,13 +378,14 @@ export class Hud {
 
   lobby(client, solo) {
     const { info } = client;
+    this.#picks('lobby-picks', client);
     this.#set('lobby', JSON.stringify([info.roster, info.host, client.id, solo]), () => {
       $('room-code').textContent = solo ? '' : client.room;
       if (solo) $('room-link').textContent = '';          // o convite da sala vem de main.js, que sabe o endereço da rede
       $('copy').hidden = solo;
-      $('room-list').replaceChildren(...info.roster.map((p) => el('li', {}, p.name + (p.id === client.id ? ' (você)' : ''), el('span', { textContent: p.bot ? 'bot' : p.id === info.host ? 'anfitrião' : 'pronto' }))));
+      $('room-list').replaceChildren(...info.roster.map((p) => el('li', {}, p.name + (p.id === client.id ? ' (você)' : ''), el('span', { textContent: p.bot ? 'bot' : p.id === info.host ? 'dono da sala' : 'pronto' }))));
       $('begin').hidden = !client.isHost;
-      $('lobby-note').textContent = client.isHost ? '' : 'Esperando o anfitrião começar.';
+      $('lobby-note').textContent = client.isHost ? '' : 'Esperando o dono da sala começar.';
     });
   }
 }

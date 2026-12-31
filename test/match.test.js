@@ -4,6 +4,7 @@ import { GAME } from '../config/game.js';
 import { Match } from '../src/round.js';
 import { GameMap } from '../src/map.js';
 import { MAPS } from '../src/mapdata.js';
+import { playOn, PLAN_MAPS } from './helpers.js';
 import { Mako } from '../src/monster.js';
 import { v3, lenH } from '../src/vec.js';
 import { MOVEMENT } from '../config/movement.js';
@@ -19,7 +20,7 @@ function until(m, phase, limit = 200) {
 }
 
 test('partida só de bots roda 7 rodadas, com voto e monstro, sem ninguém sair do mapa', (t) => {
-  const m = new Match(11), seen = { reveal: 0, result: 0, voted: 0 }, { huntTime } = GAME;
+  const m = playOn(new Match(11), 'base'), seen = { reveal: 0, result: 0, voted: 0 }, { huntTime } = GAME;
   GAME.huntTime = 60; t.after(() => { GAME.huntTime = huntTime; });      // metade do tempo: a suíte fica rápida
   m.start();
   for (let s = 0; s < 7 * 160 && m.phase !== 'end'; s += DT) {
@@ -47,8 +48,46 @@ test('humano entra no lugar de um bot e, ao sair, o bot volta', () => {
   assert.equal(m.players.filter((x) => x.isBot).length, 0);
 });
 
+test('o voto de uma pessoa vence os dos bots; sem voto de gente, os bots decidem', () => {
+  for (let seed = 1; seed <= 8; seed++) {
+    const m = new Match(seed), p = m.addHuman('Ana');
+    m.start(); m.vote(p, 3); until(m, 'reveal');
+    assert.equal(m.votes.size, GAME.matchSize, 'os bots também votaram');
+    assert.equal(m.map.id, MAPS[3].id);
+    const other = new Match(seed); other.addHuman('Ana');
+    other.start(); until(other, 'reveal');
+    assert.ok(other.map.def.main);
+  }
+});
+
+test('o dono da sala fixa o mapa e o monstro, e pode voltar para votação e sorteio', () => {
+  const m = new Match(4), p = m.addHuman('Ana'), q = m.addHuman('Beto'), i = MAPS.findIndex((x) => x.id === 'base');
+  for (const bad of [{ map: -1 }, { map: 99 }, { map: 'length' }, { map: 1.5 }, { hunter: 99 }, { hunter: 'x' }, {}]) m.choose(bad);
+  assert.deepEqual(m.choice, { map: null, hunter: 0 });
+  m.choose({ map: i }); m.choose({ hunter: q.id });
+  assert.deepEqual(m.choice, { map: i, hunter: q.id }, 'um campo não apaga o outro');
+  m.start(); m.vote(p, (i + 1) % MAPS.length);
+  assert.equal(m.votes.size, 0, 'com o mapa escolhido não há votação');
+  assert.ok(m.time <= GAME.chosenTime);
+  const nextRound = () => { m.time = 0; until(m, 'result'); m.time = 0; until(m, 'reveal'); };
+  until(m, 'reveal');
+  assert.equal(m.map.id, 'base'); assert.equal(m.monster, q);
+  until(m, 'hunt'); nextRound();
+  assert.equal(m.map.id, 'base'); assert.equal(m.monster, q, 'vale para as rodadas seguintes');
+
+  // Durante a votação, escolher encurta a espera; desfazer devolve a decisão aos votos e ao sorteio.
+  m.choose({ map: null, hunter: 0 });
+  until(m, 'hunt'); m.time = 0; until(m, 'result'); m.time = 0; until(m, 'vote');
+  m.vote(p, 3); m.vote(q, 3); until(m, 'reveal');
+  assert.equal(m.map.id, MAPS[3].id); assert.notEqual(m.monster, q, 'quem já foi monstro sai do sorteio');
+  until(m, 'hunt'); m.time = 0; until(m, 'result'); m.time = 0; until(m, 'vote');
+  m.choose({ map: i, hunter: p.id }); assert.ok(m.time <= GAME.chosenTime);
+  until(m, 'reveal'); assert.equal(m.map.id, 'base'); assert.equal(m.monster, p);
+  m.removeHuman(p); assert.equal(m.choice.hunter, 0, 'quem saiu não continua escolhido no corpo do bot');
+});
+
 test('coletar, reciclar, cartão, porta trancada e janela', () => {
-  const m = new Match(3), p = m.addHuman('Ana');
+  const m = playOn(new Match(3), 'reciclagem'), p = m.addHuman('Ana');
   m.start(); until(m, 'hunt');
   p.spawn(v3(1, 0, 1), 0, false);
   if (m.monster === p) m.monster = m.players.find((x) => x !== p);
@@ -86,7 +125,7 @@ test('coletar, reciclar, cartão, porta trancada e janela', () => {
 });
 
 test('plataforma afunda sob os pés, molha e chama o Mako', () => {
-  const m = new Match(4), p = m.addHuman('Ana');
+  const m = playOn(new Match(4), 'base'), p = m.addHuman('Ana');
   m.start(); until(m, 'hunt');
   if (m.monster === p) m.monster = m.players.find((x) => x !== p);
   const pf = m.map.platforms[0];
@@ -102,7 +141,7 @@ test('plataforma afunda sob os pés, molha e chama o Mako', () => {
 });
 
 test('bot carregado vai até encostado na máquina e recicla', () => {
-  for (const def of MAPS.filter((d) => d.upper)) {
+  for (const def of PLAN_MAPS) {
     const m = new Match(9);
     m.start(); until(m, 'hunt');
     m.map = new GameMap(def.id); m.mako = new Mako(m.map, 1);

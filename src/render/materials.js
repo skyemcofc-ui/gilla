@@ -198,13 +198,24 @@ export const shared = {
   uSonarPos: { value: new THREE.Vector3() }, uSonarR: { value: -10 },
 };
 
-export function surface(params) {
+const FIXED = {                              // luz pronta: a das lâmpadas e a das que piscam
+  head: 'attribute vec3 baked;\nattribute vec3 bakedFlick;\nuniform float uFlick;',
+  light: 'baked + bakedFlick * uFlick',
+};
+const FIELD = {                              // mapas em malha: lâmpadas (raiz quadrada, até 2), céu e sol separados
+  head: 'attribute vec4 baked;\nattribute float sunlit;\nuniform float uLamp;\nuniform vec3 uSky;\nuniform vec3 uSun;',
+  light: 'baked.rgb * baked.rgb * 2.0 * uLamp + baked.a * uSky + sunlit * uSun',
+};
+
+/** field: uniformes uLamp, uSky e uSun dos mapas em malha; sem ele, a luz vem pronta nos vértices. */
+export function surface(params, field = null) {
+  const src = field ? FIELD : FIXED;
   const m = new THREE.MeshStandardMaterial({ roughness: 0.92, metalness: 0, ...params });
   m.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, shared);
+    Object.assign(s.uniforms, shared, field);
     s.vertexShader = s.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec3 baked;\nattribute vec3 bakedFlick;\nvarying vec3 vBaked;\nvarying vec3 vWorldP;\nuniform float uFlick;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvBaked = baked + bakedFlick * uFlick;\nvWorldP = (modelMatrix * vec4(position, 1.0)).xyz;');
+      .replace('#include <common>', `#include <common>\n${src.head}\nvarying vec3 vBaked;\nvarying vec3 vWorldP;`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\nvBaked = ${src.light};\nvWorldP = (modelMatrix * vec4(position, 1.0)).xyz;`);
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vBaked;\nvarying vec3 vWorldP;\nuniform vec3 uSonarPos;\nuniform float uSonarR;')
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
@@ -215,6 +226,7 @@ export function surface(params) {
         vec3 got = reflectedLight.directDiffuse / max(diffuseColor.rgb, vec3(0.003));      // de perto a lanterna não vira um disco branco
         reflectedLight.directDiffuse *= 1.7 / (1.7 + max(got.r, max(got.g, got.b)));`);
   };
+  m.customProgramCacheKey = () => (field ? 'surface-field' : 'surface');      // são dois shaders: não podem dividir o mesmo programa
   return m;
 }
 
