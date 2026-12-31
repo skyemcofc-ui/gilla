@@ -83,11 +83,11 @@ for (const id of ['base', 'floresta', 'backrooms']) test(`previsão acompanha o 
   playOn(room.match, id);
   const a = link(room, 'Ana', 0.08, 0.03, rng), b = link(room, 'Beto', 0.05, 0.02, rng);
   room.match.start();
-  let t = 0, gap = 0, samples = 0, moved = 0, last = null;
+  let t = 0, gap = 0, samples = 0, moved = 0, last = null, charged = 0;
   const drive = (c, phase) => () => {
     const i = base(), k = t + phase;
     i.forward = 1; i.strafe = Math.sin(k * 2) > 0 ? 1 : -1; i.yaw = Math.sin(k * 0.7) * 3;
-    i.jumpHeld = k % 4 > 2; i.autoBhop = k % 8 > 4; i.jumpPressed = !i.autoBhop && k % 1 < DT;        // repetindo, e segurado para subir mais
+    i.jumpHeld = k % 4 > 2; i.autoBhop = k % 8 > 4.5; i.jumpPressed = !i.autoBhop && k % 1 < DT;      // repetindo, e carregado
     i.pitch = Math.sin(k) * 0.8;
     const grab = k % 1.5 < 0.6;
     i.hands.forEach((h, n) => { h.held = grab && (n === 0 || k % 3 < 1.5); h.dragX = grab ? 6 : 0; h.dragY = grab ? 14 : 0; });
@@ -101,6 +101,7 @@ for (const id of ['base', 'floresta', 'backrooms']) test(`previsão acompanha o 
       errors.push(a.client.stats.lastError);
       if (last) moved += dist(last, a.client.move.pos);
       last = { ...a.client.move.pos };
+      if (a.client.move.vel.y > 9) charged++;
     }
     // Beto vê Ana perto de onde o servidor diz que ela está (atraso de rede + interpolação).
     const seen = b.client.sampleWorld().players.find((p) => p.id === a.client.id);
@@ -108,6 +109,7 @@ for (const id of ['base', 'floresta', 'backrooms']) test(`previsão acompanha o 
   }
   assert.ok(errors.length > 300, `controlou por ${errors.length} passos`);
   assert.ok(moved > 20, `andou ${moved} m`);
+  assert.ok(charged > 0, 'deu algum pulo carregado');
   const sorted = errors.sort((x, y) => x - y), p95 = sorted[Math.floor(sorted.length * 0.95)];
   assert.ok(p95 < 0.01, `correção p95 = ${p95.toFixed(3)} m`);
   assert.ok(a.client.stats.corrections < 25, `${a.client.stats.corrections} correções em um minuto`);

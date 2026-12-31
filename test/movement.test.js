@@ -92,30 +92,47 @@ test('bhop: sequência com strafe e câmera ganha velocidade a cada pulo, dentro
   assert.ok(lenH(s.vel) <= M.maxBhopSpeed + 1e-6);
 });
 
-test('segurar o espaço pula mais alto; toque rápido, auto-bhop e teto não mudam', () => {
-  const peak = (heldFor, { autoBhop = false, world = flat(), at = 0 } = {}) => {
-    const s = standing(world); let top = 0;
-    for (let i = 0; i < 90; i++) {
-      stepMovement(s, input({ jumpPressed: i === 0, jumpHeld: i >= at && i * DT < heldFor, autoBhop }), world, DT);
+/** Parado há um tempo: quem acabou de pousar ainda está no ritmo do bhop, e aí o pulo não carrega. */
+const settled = (world) => { const s = standing(world); for (let i = 0; i < 30; i++) stepMovement(s, input(), world, DT); return s; };
+
+test('pulo carregado: segurar enche, soltar cheio pula de 3 a 4 vezes mais alto', () => {
+  const jump = (heldFor, { autoBhop = false, world = flat(), drop = false } = {}) => {
+    const s = settled(world); let top = 0, left = null;
+    for (let i = 0; i < 240; i++) {
+      const t = i * DT, held = t < heldFor;
+      stepMovement(s, input({ jumpPressed: i === 0, jumpHeld: held, autoBhop: autoBhop || (drop && !held) }), world, DT);
       top = Math.max(top, s.pos.y);
-      if (i > 5 && s.onGround) break;
+      if (!s.onGround) left ??= t;
+      if (left !== null && s.onGround) break;
     }
-    return top;
+    return { top, left };
   };
-  const tap = peak(0), high = peak(9);
-  assert.ok(tap > 0.9 && tap < 1.05, `toque: ${tap}`);
-  assert.ok(high > 1.7 && high < 1.9, `segurado: ${high}`);
-  near(peak(0.09), tap);                                   // os toques do bhop, todos iguais
-  assert.ok(peak(0.2) > tap + 0.2 && peak(0.2) < high - 0.2, 'soltar no meio dá uma altura no meio');
-  near(peak(9, { autoBhop: true }), tap);
-  near(peak(9, { at: 2 }), tap);                           // soltou e apertou de novo no ar: não vale
+  const tap = jump(0.07), full = jump(1.1);
+  assert.ok(tap.top > 0.9 && tap.top < 1.05, `toque: ${tap.top}`);
+  assert.ok(full.top > 3 * tap.top && full.top < 4 * tap.top, `carregado: ${full.top}`);
+  assert.ok(full.left >= 1.1 - DT && full.left < 1.1 + 2 * DT, 'só sai do chão ao soltar');
+  near(jump(0.9).top, tap.top);                            // soltou antes de encher: pulo normal
+  assert.equal(jump(9).left, null, 'segurando, cheio, espera');
+  assert.equal(jump(1.1, { drop: true }).left, null, 'largar o controle (Esc) não vira pulo');
+  near(jump(0.5, { autoBhop: true }).top, tap.top);
   const low = flat(); low.addBox(-5, 2, -5, 5, 3, 5);      // teto a 2 m: bate a cabeça e desce
-  assert.ok(peak(9, { world: low }) <= 2 - M.height + 1e-3);
+  assert.ok(jump(1.1, { world: low }).top <= 2 - M.height + 1e-3);
+});
+
+test('pulo carregado: apertar no ritmo do bhop pula na hora, sem esperar soltar', () => {
+  const world = flat(), s = standing(world);
+  s.vel = v3(0, 0, -9);
+  stepMovement(s, input({ jumpPressed: true }), world, DT);
+  while (s.pos.y > 0.2 || s.vel.y > 0) stepMovement(s, input(), world, DT);
+  s.events.length = 0;
+  for (let i = 0; i < 8; i++) stepMovement(s, input({ jumpPressed: i === 0, jumpHeld: true }), world, DT);
+  assert.ok(s.events.some((e) => e.type === 'jump') && !s.onGround);
+  near(lenH(s.vel), 9, 1e-6);
 });
 
 test('auto-bhop: segurar espaço só repete o pulo com a opção ligada', () => {
   const jumps = (autoBhop) => {
-    const world = flat(), s = standing(world);
+    const world = flat(), s = settled(world);
     let n = 0;
     for (let i = 0; i < 180; i++) {
       stepMovement(s, input({ jumpPressed: i === 0, jumpHeld: true, autoBhop }), world, DT);
@@ -123,7 +140,7 @@ test('auto-bhop: segurar espaço só repete o pulo com a opção ligada', () => 
     }
     return n;
   };
-  assert.equal(jumps(false), 1);
+  assert.equal(jumps(false), 0);                           // segurando, só carrega
   assert.ok(jumps(true) >= 3);
 });
 

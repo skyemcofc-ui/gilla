@@ -118,7 +118,7 @@ export class Room {
     c.silent++;
     if (c.silent > GAME.net.silenceSteps) {      // conexão muda: a gravidade continua valendo
       const s = c.player.move;
-      this.match.stepHuman(c.player, { forward: 0, strafe: 0, yaw: s.yaw, pitch: s.pitch, hands: IDLE_HANDS() }, DT);
+      this.match.stepHuman(c.player, { forward: 0, strafe: 0, yaw: s.yaw, pitch: s.pitch, jumpHeld: s.jumpCharge > 0, hands: IDLE_HANDS() }, DT);     // carregando: o silêncio não solta o pulo
       c.budget = Math.max(0, c.budget - 1);
     }
   }

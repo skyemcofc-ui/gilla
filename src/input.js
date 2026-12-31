@@ -14,6 +14,7 @@ export class KeyboardMouseInput {
     this.jumpPressed = false; this.use = false; this.grab = false;
     this.clicks = 0;                   // cliques desde o último passo: a presa se debate com eles
     this.autoBhop = false;
+    this.dropJump = false;             // largou o controle: a carga do pulo se perde, em vez de virar pulo
     this.engaged = false;              // o jogador está no controle (clicou e não apertou Esc)
     this.gripping = () => false;       // main.js informa: com a mão presa o arrasto também empurra
     this.onchange = () => {};
@@ -40,7 +41,7 @@ export class KeyboardMouseInput {
 
   release() {
     if (!this.engaged) return;
-    this.engaged = false;
+    this.engaged = false; this.dropJump = true;
     this.keys.clear(); this.buttons = [false, false];
     this.dx = this.dy = 0; this.jumpPressed = this.use = this.grab = false; this.clicks = 0;
     if (document.pointerLockElement) document.exitPointerLock();
@@ -83,12 +84,12 @@ export class KeyboardMouseInput {
     const out = {
       forward: k('KeyW') - k('KeyS'), strafe: k('KeyD') - k('KeyA'),
       yaw: this.yaw, pitch: this.pitch,
-      jumpPressed: this.jumpPressed, jumpHeld: this.keys.has('Space'), autoBhop: this.autoBhop, use: this.use,
+      jumpPressed: this.jumpPressed, jumpHeld: this.keys.has('Space'), autoBhop: this.autoBhop || this.dropJump, use: this.use,
       grab: this.grab, clicks: Math.min(3, this.clicks),                  // monstro agarra; presa se debate
       part: k('Digit1') ? 1 : k('Digit2') ? 2 : k('Digit3') ? 3 : 0,      // monstro com a presa na mão
       hands: [hand(0), hand(1)],
     };
-    this.jumpPressed = this.use = this.grab = false; this.clicks = 0;
+    this.jumpPressed = this.use = this.grab = this.dropJump = false; this.clicks = 0;
     this.dx = this.dy = 0;
     return out;
   }
