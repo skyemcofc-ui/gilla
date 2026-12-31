@@ -56,7 +56,7 @@ test('o estado do corpo atravessa a rede inteiro', () => {
   const map = new GameMap('base'), rng = makeRng(4), s = createMoveState(copy(map.spawns.prey[0]));
   for (let t = 0; t < 20; t += DT) {
     const i = base();
-    i.forward = 1; i.yaw = Math.sin(t) * 3; i.pitch = Math.sin(t * 1.7); i.jumpPressed = rng() < 0.05;
+    i.forward = 1; i.yaw = Math.sin(t) * 3; i.pitch = Math.sin(t * 1.7); i.jumpPressed = rng() < 0.05; i.jumpHeld = t % 2 < 1.2;
     i.hands.forEach((h, n) => { h.held = (t + n * 0.5) % 1 < 0.6; });
     stepMovement(s, i, map.world, DT); s.events.length = 0;
     if (Math.round(t / DT) % 20) continue;
@@ -87,7 +87,8 @@ for (const id of ['base', 'floresta', 'backrooms']) test(`previsão acompanha o 
   const drive = (c, phase) => () => {
     const i = base(), k = t + phase;
     i.forward = 1; i.strafe = Math.sin(k * 2) > 0 ? 1 : -1; i.yaw = Math.sin(k * 0.7) * 3;
-    i.jumpHeld = i.autoBhop = k % 4 > 2; i.pitch = Math.sin(k) * 0.8;
+    i.jumpHeld = k % 4 > 2; i.autoBhop = k % 8 > 4; i.jumpPressed = !i.autoBhop && k % 1 < DT;        // repetindo, e segurado para subir mais
+    i.pitch = Math.sin(k) * 0.8;
     const grab = k % 1.5 < 0.6;
     i.hands.forEach((h, n) => { h.held = grab && (n === 0 || k % 3 < 1.5); h.dragX = grab ? 6 : 0; h.dragY = grab ? 14 : 0; });
     return i;

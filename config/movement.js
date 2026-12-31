@@ -13,7 +13,11 @@ export const MOVEMENT = {
   groundAccel: 11,
   friction: 6.5,
   stopSpeed: 2,
-  jumpSpeed: 5.7,           // ~1 m de altura
+  jumpSpeed: 5.7,           // ~1 m de altura com um toque
+  // Estes dois tempos caem no meio de um passo de 1/60 s: no limite exato, o arredondamento da rede decidiria diferente.
+  jumpHoldDelay: 0.11,      // soltou o espaço antes disto (s): pulo de toque, o do ritmo do bhop
+  jumpHoldTime: 0.25,       // segurando além do toque, a subida se estica por até este tempo (~1,8 m)...
+  jumpHoldGravity: 0.15,    // ...com esta fração da gravidade
   coyoteTime: 0.08,         // ainda pula logo depois de sair da borda
   jumpBuffer: 0.1,          // espaço apertado um pouco antes de tocar o chão vale
 

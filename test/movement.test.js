@@ -92,6 +92,27 @@ test('bhop: sequência com strafe e câmera ganha velocidade a cada pulo, dentro
   assert.ok(lenH(s.vel) <= M.maxBhopSpeed + 1e-6);
 });
 
+test('segurar o espaço pula mais alto; toque rápido, auto-bhop e teto não mudam', () => {
+  const peak = (heldFor, { autoBhop = false, world = flat(), at = 0 } = {}) => {
+    const s = standing(world); let top = 0;
+    for (let i = 0; i < 90; i++) {
+      stepMovement(s, input({ jumpPressed: i === 0, jumpHeld: i >= at && i * DT < heldFor, autoBhop }), world, DT);
+      top = Math.max(top, s.pos.y);
+      if (i > 5 && s.onGround) break;
+    }
+    return top;
+  };
+  const tap = peak(0), high = peak(9);
+  assert.ok(tap > 0.9 && tap < 1.05, `toque: ${tap}`);
+  assert.ok(high > 1.7 && high < 1.9, `segurado: ${high}`);
+  near(peak(0.09), tap);                                   // os toques do bhop, todos iguais
+  assert.ok(peak(0.2) > tap + 0.2 && peak(0.2) < high - 0.2, 'soltar no meio dá uma altura no meio');
+  near(peak(9, { autoBhop: true }), tap);
+  near(peak(9, { at: 2 }), tap);                           // soltou e apertou de novo no ar: não vale
+  const low = flat(); low.addBox(-5, 2, -5, 5, 3, 5);      // teto a 2 m: bate a cabeça e desce
+  assert.ok(peak(9, { world: low }) <= 2 - M.height + 1e-3);
+});
+
 test('auto-bhop: segurar espaço só repete o pulo com a opção ligada', () => {
   const jumps = (autoBhop) => {
     const world = flat(), s = standing(world);

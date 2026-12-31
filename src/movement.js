@@ -27,6 +27,7 @@ export function createMoveState(pos, yaw = 0) {
     half: MOVEMENT.halfWidth, height: MOVEMENT.height,
     onGround: false, groundTime: 0, airTime: 0, groundBox: null,
     airGain: 0, jumpBuffer: 0, launched: false,
+    jumpHold: 0,                 // s que ainda dá para esticar este pulo segurando o espaço
     climbing: false, swapTimer: 0, nextSwap: 0,
     mantle: 0, mantleX: 0, mantleZ: 0,   // passando por cima de uma borda
     waterDepth: 0, swimming: false,
@@ -491,6 +492,7 @@ export function stepMovement(s, input, world, dt, cfg = MOVEMENT) {
       s.jumpBuffer = 0; s.airGain = 0; s.launched = false;
       for (const i of [0, 1]) if (s.hands[i].gripping) releaseHand(s, i, cfg);      // o pulo vence a passada
       s.airTime = cfg.coyoteTime; s.onGround = false; jumped = true;
+      s.jumpHold = cfg.jumpHoldDelay + cfg.jumpHoldTime;
       s.events.push({ type: 'jump', speed: lenH(s.vel) });
     }
     if (s.onGround && !pushing) {
@@ -510,6 +512,12 @@ export function stepMovement(s, input, world, dt, cfg = MOVEMENT) {
       }
     }
     if (hanging || pushing) gravity *= cfg.gripGravityOneHand;   // o braço sustenta parte do peso
+  }
+  // Pulo alto: vale enquanto o espaço não é solto, só na subida e sem mão presa. No auto-bhop, segurar já quer dizer repetir.
+  if (s.jumpHold > 0) {
+    const higher = input.jumpHeld && !input.autoBhop && s.vel.y > 0 && !s.swimming && !s.hands.some((h) => h.gripping);
+    s.jumpHold = higher ? Math.max(0, s.jumpHold - dt) : 0;
+    if (higher && s.jumpHold < cfg.jumpHoldTime) gravity *= cfg.jumpHoldGravity;
   }
   s.vel.y -= gravity * dt;
   if (s.mantle > 0) { s.vel.x = s.mantleX * cfg.mantleForward; s.vel.z = s.mantleZ * cfg.mantleForward; }

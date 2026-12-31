@@ -22,11 +22,11 @@ Para usar outra porta: `PORT=8080 npm start`.
 | Mouse | olhar |
 | W A S D | andar para todos os lados; escalando, subir, descer e ir para o lado |
 | A / D no ar | curvam o pulo (bhop) |
-| Espaço | pular; na água, subir |
+| Espaço | pular; segurando, pula mais alto (quase o dobro); na água, subir |
 | Botão esquerdo / direito | esticar o braço esquerdo / direito |
 | F | monstro: agarrar quem estiver perto |
 | Cliques rápidos | presa na mão do monstro: escapar |
-| Tab | liga e desliga o auto-bhop (segurar espaço repete o pulo) |
+| Tab | liga e desliga o auto-bhop (segurar espaço repete o pulo, em vez de subir mais) |
 | E | pegar item, abrir ou fechar porta, reciclar |
 | 1 a 5 | na votação, escolher o mapa |
 | 1 / 2 / 3 | monstro com a presa na mão: braço esquerdo, braço direito ou cabeça |
