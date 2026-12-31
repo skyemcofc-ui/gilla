@@ -4,7 +4,7 @@ import { GAME } from '../../config/game.js';
 import { createMap } from '../meshmap.js';
 import { createMoveState, stepMovement } from '../movement.js';
 import { packInput, unpackInput, applyMove } from './protocol.js';
-import { aimedPart } from '../monster.js';
+import { aimedPart, findPrey } from '../monster.js';
 import { v3, lerp, wrapAngle, dist, yawOf, sub } from '../vec.js';
 
 const DT = GAME.fixedStep;
@@ -20,7 +20,7 @@ export class NetClient {
     this.info = null; this.map = null;
     this.phase = 'lobby'; this.time = 0;
     this.sonarNext = 0; this.sonarActive = 0;
-    this.hold = null;                      // presa na mão do monstro: { prey, hand, part, pull, left }
+    this.hold = null;                      // presa na mão do monstro: { prey, hand, part, pull, effort, firm }
     this.move = createMoveState(v3());     // corpo previsto
     this.prev = v3();                      // posição do passo anterior, para desenhar entre passos
     this.alive = false;
@@ -44,6 +44,8 @@ export class NetClient {
   /** Só o anfitrião: escolhe o modo na sala ('monster' ou 'tag') e começa. */
   setMode(mode) { this.send({ t: 'mode', mode }); }
   start(mode) { this.send({ t: 'start', mode }); }
+  /** Só o anfitrião: { map } fixa o mapa (null = votação) e { hunter } quem começa caçando (0 = sorteio). */
+  choose(pick) { this.send({ t: 'pick', ...pick }); }
   get mode() { return this.info?.mode ?? 'monster'; }
   /** Este jogador é caçador agora: o monstro ou um pegador do modo Tag. */
   get isHunter() { return !!((this.snaps.at(-1)?.players.get(this.id)?.[1] ?? 0) & 128); }
@@ -58,6 +60,12 @@ export class NetClient {
   get isHeld() { return this.hold?.prey === this.id; }
   /** Segundos sem ouvir o servidor, que fala 30 vezes por segundo em todas as fases. */
   get silence() { return this.clock - this.heardAt; }
+  /** Monstro: id de quem dá para agarrar com F agora, na mesma conta do servidor; 0 se ninguém. */
+  get preyInReach() {
+    if (!this.controlling || !this.isMonster || this.phase !== 'hunt' || this.hold || this.move.frozen) return 0;
+    const others = this.sampleWorld().players.map((p) => ({ id: p.id, alive: p.alive, move: { pos: p.pos } }));
+    return findPrey({ id: this.id, move: this.move }, others, this.map.world)?.id ?? 0;
+  }
   /** Parte na mira de quem segura, sem esperar o servidor (1 braço esquerdo, 2 direito, 3 cabeça). */
   get aimedPart() {
     if (!this.hold || !this.isMonster) return this.hold?.part ?? 0;
@@ -99,7 +107,7 @@ export class NetClient {
 
   #applySnap(m) {
     this.phase = m.ph; this.time = m.tm; this.sonarNext = m.sn; this.sonarActive = m.sa;
-    this.hold = m.hd ? { prey: m.hd[0], hand: m.hd[1], part: m.hd[2], pull: m.hd[3], left: m.hd[4] } : null;
+    this.hold = m.hd ? { prey: m.hd[0], hand: m.hd[1], part: m.hd[2], pull: m.hd[3], effort: m.hd[4], firm: !!m.hd[5] } : null;
     if (m.ev) {
       this.events.push(...m.ev);
       if (this.events.length > MAX_EVENTS) this.events.splice(0, this.events.length - MAX_EVENTS);   // aba em segundo plano

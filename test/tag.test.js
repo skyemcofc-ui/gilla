@@ -5,6 +5,7 @@ import { GAME } from '../config/game.js';
 import { Match } from '../src/round.js';
 import { packInfo, packSnapshot } from '../src/net/protocol.js';
 import { v3, yawOf, sub, copy } from '../src/vec.js';
+import { playOn } from './helpers.js';
 
 const DT = GAME.fixedStep;
 const idle = (o = {}) => ({
@@ -15,7 +16,7 @@ const reach = { hands: [{ held: false, dragX: 0, dragY: 0 }, { held: true, dragX
 
 /** Rodada de Tag com um humano pegador ao lado de outro humano; bots parados longe. */
 function scene() {
-  const m = new Match(8), a = m.addHuman('Pegador'), b = m.addHuman('Ana');
+  const m = playOn(new Match(8), 'base'), a = m.addHuman('Pegador'), b = m.addHuman('Ana');
   m.start('tag');
   while (m.phase !== 'reveal') m.step(DT);
   const nav = m.map.nav, flat = (n) => n?.kind === 'floor' && !n.door && !n.window;
@@ -62,6 +63,15 @@ test('Tag: sem itens, sem Mako e sem sonar; o tempo esgotado premia todos os que
   m.time = 0.05; run(0.2);
   assert.equal(m.phase, 'result'); assert.equal(m.result.survivors.length, 3); assert.equal(b.score, GAME.tag.pointsLast);
   assert.ok(!m.events.some((e) => e.type === 'sonar'));
+});
+
+test('Tag: o dono da sala escolhe quem começa pegando', () => {
+  for (let seed = 1; seed <= 4; seed++) {
+    const m = new Match(seed), p = m.addHuman('Ana');
+    m.setMode('tag'); m.choose({ map: 0, hunter: p.id }); m.start();
+    while (m.phase !== 'hunt') m.step(DT);
+    assert.equal(m.monster, p); assert.deepEqual(m.players.filter((x) => x.isMonster), [p]);
+  }
 });
 
 test('Tag: modo só muda entre partidas e chega aos clientes', () => {

@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { makeTextures, lit } from './materials.js';
 
-const TEXTURE_OF = { GL_Pelo: 'fur', GL_Pele: 'skin', GL_MonstroPele: 'hide', GL_MonstroCarne: 'hide' };
+const TEXTURE_OF = { GL_Pelo: 'fur', GL_PeloSombra: 'fur', GL_Pele: 'skin', GL_MonstroPele: 'hide', GL_MonstroCarne: 'hide' };
 
 export class Assets {
   async load() {
@@ -30,6 +30,7 @@ export class Assets {
         }, light, { swim, grey: a.name === 'GL_Pele', ember: a.name === 'GL_Pelo' ? this.textures.ember.map : null });
         n.name = a.name;
         if (a.name === 'GL_Pelo' && tint !== null) n.color = new THREE.Color(tint);
+        else if (a.name === 'GL_PeloSombra' && tint !== null) n.color = new THREE.Color(tint).multiplyScalar(0.22);
         else if (a.name === 'GL_Pele') n.color = new THREE.Color(0.56, 0.565, 0.575);
         else if (t) n.color = a.color.clone().multiplyScalar(1.7);     // a textura escurece a cor
         made.set(a, n); owned.push(n);

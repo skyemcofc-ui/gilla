@@ -11,7 +11,7 @@ export class MeshNav extends Graph {
     this.step = step; this.w = W; this.h = H; this.cells = new Map();
     for (let i = 0; i < n; i++) {
       const pos = v3(d.navPos[i * 3], d.navPos[i * 3 + 1], d.navPos[i * 3 + 2]);
-      const wet = map.water.some((w) => pos.x > w.min.x && pos.x < w.max.x && pos.z > w.min.z && pos.z < w.max.z && pos.y < w.max.y - 0.7 && pos.y > w.min.y - 1);
+      const wet = map.water.some((w) => pos.x > w.min.x && pos.x < w.max.x && pos.z > w.min.z && pos.z < w.max.z && pos.y < w.max.y && pos.y > w.min.y - 1);      // molhar o pé já chama o Mako
       const node = { id: i, level: 0, pos, edges: [], kind: wet ? 'water' : 'floor', hide: d.navFlag[i] === 1 };
       this.nodes.push(node); this.list.push(node);
       const k = this.#key(Math.floor(pos.x / step), Math.floor(pos.z / step));
@@ -21,7 +21,8 @@ export class MeshNav extends Graph {
     for (let i = 0; i < d.navEdge.length; i += 3) {
       const a = this.nodes[d.navEdge[i]], b = this.nodes[d.navEdge[i + 1]], v = d.navEdge[i + 2], kind = KINDS[v & 3];
       const dist = Math.hypot(b.pos.x - a.pos.x, b.pos.y - a.pos.y, b.pos.z - a.pos.z);
-      if (kind === 'walk') a.edges.push({ to: b, kind: b.kind === 'water' ? 'swim' : 'walk', cost: dist });
+      if (b.kind === 'water') a.edges.push({ to: b, kind: 'swim', cost: dist });          // andando ou caindo, é água
+      else if (kind === 'walk') a.edges.push({ to: b, kind, cost: dist });
       else if (kind === 'drop') a.edges.push({ to: b, kind, cost: dist + 0.8 });
       else a.edges.push({ to: b, kind, cost: dist + (v >> 2) * 0.55 });        // v >> 2 = décimos de segundo da subida / 1
     }

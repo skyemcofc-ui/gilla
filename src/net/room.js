@@ -47,8 +47,7 @@ export class Room {
     const p = key && this.gone.get(key);
     if (!p || !p.isBot || !this.match.players.includes(p)) return null;
     this.gone.delete(key);
-    p.isBot = false; p.brain = null; p.name = name;
-    this.match.emit('joined', { by: p.id, name });
+    this.match.returnHuman(p, name);
     return p;
   }
 
@@ -71,6 +70,7 @@ export class Room {
       }
     } else if (m.t === 'vote' && Number.isInteger(m.i)) this.match.vote(c.player, m.i);
     else if (m.t === 'mode' && c.player.id === this.hostId) this.match.setMode(m.mode);
+    else if (m.t === 'pick' && c.player.id === this.hostId) this.match.choose(m);
     else if (m.t === 'start' && c.player.id === this.hostId) this.match.start(m.mode);
     else if (m.t === 'ping' && Number.isFinite(m.at)) c.socket.send(JSON.stringify({ t: 'pong', at: m.at }));
   }
@@ -125,12 +125,11 @@ export class Room {
 
   /** Segundos até este corpo ser descongelado, quando já dá para saber: o cliente prevê a soltura. */
   #thawTime(p) {
-    const m = this.match, h = m.hold;
+    const m = this.match;
     if (!p.move.frozen) return 0;
     if (p.isMonster && m.phase === 'reveal') return m.time;
     if (m.isTag) return p.stun;                  // acabou de virar pegador
-    if (p.isMonster) return m.phase === 'hunt' && !h ? m.pause : 0;
-    return h?.prey === p ? GAME.hold.maxTime - h.time : 0;
+    return p.isMonster && m.phase === 'hunt' && !m.hold ? m.pause : 0;      // a presa só sai quando o esforço encher
   }
 
   broadcast() {

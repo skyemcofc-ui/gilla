@@ -4,7 +4,7 @@ import * as THREE from 'three';
 
 export const LIFT = 0.15;                 // quanto a presa sai do chão (m)
 export const NECK = 0.97;                 // altura do pescoço no modelo
-export const SHOULDER = { side: 0.27, up: 0.84 };
+export const SHOULDER = { side: 0.285, up: 0.83 };
 
 const V = () => new THREE.Vector3();
 const wide = V();

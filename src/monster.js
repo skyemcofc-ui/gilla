@@ -7,7 +7,9 @@ import { v3, dist, distH, dot, lookDir, norm, sub, clamp, yawOf, copy } from './
 /** Sorteio sem repetição: ninguém é monstro de novo antes de todos terem sido. */
 export class MonsterBag {
   constructor(rng) { this.rng = rng; this.done = new Set(); }
-  pick(players) {
+  /** chosen: quem o dono da sala escolheu; também sai do sorteio até todos terem sido. */
+  pick(players, chosen = null) {
+    if (chosen) { this.done.add(chosen.id); return chosen; }
     let pool = players.filter((p) => !this.done.has(p.id));
     if (!pool.length) { this.done.clear(); pool = players; }
     const p = pool[Math.floor(this.rng() * pool.length)];
@@ -51,7 +53,7 @@ export function aimedPart(monsterPos, yaw, pitch, preyPos, lost) {
 
 // ---------------------------------------------------------------- golpe
 
-/** Presa que alguma mão estendida do monstro alcança neste passo: { prey, hand } ou null. */
+/** Modo Tag: quem alguma mão estendida do pegador alcança neste passo: { prey, hand } ou null. */
 export function findTagged(monster, players, world) {
   const eye = eyePosition(monster.move);
   // O golpe só alcança até onde a mão já esticou (ou onde ela está agarrada, ao lado da presa).
@@ -69,6 +71,19 @@ export function findTagged(monster, players, world) {
     if ((touching || hit) && d < bd && Math.abs(monster.move.pos.y - p.move.pos.y) < GAME.hold.maxRise && clear(c, d)) { best = p; bd = d; }
   }
   return best && { prey: best, hand };
+}
+
+/** Presa que o monstro pode agarrar com F agora: perto, mais ou menos à frente e sem parede no meio. */
+export function findPrey(monster, players, world, slack = 0) {
+  const cfg = GAME.hold, m = monster.move, eye = eyePosition(m), look = lookDir(m.yaw, m.pitch);
+  let best = null, bd = cfg.reach + slack;
+  for (const p of players) {
+    if (!p.alive || p.id === monster.id || Math.abs(m.pos.y - p.move.pos.y) > cfg.maxRise) continue;
+    const c = chest(p), d = dist(eye, c), u = norm(sub(c, eye));
+    const close = distH(m.pos, p.move.pos) < GAME.tagBodyDistance;
+    if (d < bd && (close || dot(u, look) > cfg.cone) && !world.raycast(eye, u, d - 0.05)) { best = p; bd = d; }
+  }
+  return best;
 }
 
 export class Sonar {
@@ -158,6 +173,6 @@ export class Mako {
   }
 }
 
-/** Onde o golpe dos bots mira: usado para virar o corpo antes de bater. */
+/** Distância em que um bot caçador bate ou agarra. */
 export const strikeRange = () => GAME.tagReach * 0.92;
 export const eyeOf = (p) => v3(p.move.pos.x, p.move.pos.y + MOVEMENT.eyeHeight, p.move.pos.z);

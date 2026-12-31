@@ -7,9 +7,11 @@ import { MOVEMENT } from '../../config/movement.js';
 import { LOST } from '../movement.js';
 import { COLORS } from '../player.js';
 import { createMap } from '../meshmap.js';
+import { MAPS } from '../mapdata.js';
 import { lookDir, v3, yawOf, sub, wrapAngle, clamp } from '../vec.js';
 import { Assets } from './assets.js';
 import { MapView } from './mapView.js';
+import { MeshMapView, loadLook } from './meshMapView.js';
 import { Actor, MakoView } from './actors.js';
 import { Grip, LIFT } from './grip.js';
 import { Pieces } from './pieces.js';
@@ -90,10 +92,11 @@ export class View {
     if (this.map === map) return;
     this.mapView?.dispose();
     this.map = map;
-    this.mapView = new MapView(map, this.assets);
+    const def = map.dry && map.def.day ? { ...map.def, ...map.def.day } : map.def;      // no Tag, os mapas em malha ficam claros
+    this.mapView = map.isMesh ? new MeshMapView(map, this.assets, def.light) : new MapView(map, this.assets);
     this.scene.add(this.mapView.group);
-    this.air = { ...AIR, ...map.def.air };
-    this.scene.fog.color.setHex(map.def.fog); this.scene.background.setHex(map.def.fog);
+    this.air = { ...AIR, ...def.air };
+    this.scene.fog.color.setHex(def.fog); this.scene.background.setHex(def.fog);
     this.ambient.groundColor.setHex(this.air.ground);
     this.camera.far = this.air.far; this.camera.updateProjectionMatrix();
     this.vista = map.def.vista ?? findVista(map);           // { pos (no chão), yaw }: de onde o menu olha
@@ -115,7 +118,10 @@ export class View {
     if (shared.uSonarR.value > 0) { shared.uSonarR.value += dt * 24; if (shared.uSonarR.value > 110) this.sonarOff(); }
 
     if (client?.map) this.setMap(client.map);
-    else if (!this.map) this.setMap(createMap('base'));
+    else if (!this.map) {
+      this.setMap(createMap('backrooms'));
+      for (const m of MAPS) if (m.main) loadLook(m.id).catch(() => {});      // adianta os principais enquanto a pessoa está no menu
+    }
 
     const live = client?.playing;
     if (live) this.#play(client, dt); else this.#idle(client, dt);

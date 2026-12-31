@@ -48,7 +48,9 @@ def mat(name, color, rough=0.8, metal=0.0, emit=None, strength=0.0):
 
 
 PELO = mat("Pelo", (0.55, 0.55, 0.55), 0.95)          # o jogo tinge com a cor de cada jogador
+SOMBRA = mat("PeloSombra", (0.2, 0.2, 0.2), 1.0)       # por baixo das camadas de pelo: a mesma cor, escura
 PELE = mat("Pele", (0.36, 0.36, 0.35), 0.9)
+UNHA = mat("Unha", (0.11, 0.108, 0.105), 0.6)
 OLHO = mat("Olho", (0.9, 0.88, 0.8), 0.25)
 PUPILA = mat("Pupila", (0.01, 0.01, 0.01), 0.15)
 MPELE = mat("MonstroPele", (0.075, 0.06, 0.065), 0.55)
@@ -207,8 +209,82 @@ def plate(bm, table, rows, lift, mi, cols=6, bulge=None):
         f.material_index = mi
 
 
-TRONCO = [(0.13, 0.15, 0.115, 0.03), (0.2, 0.19, 0.145, 0.03), (0.42, 0.205, 0.155, 0.03), (0.64, 0.26, 0.175, 0.02),
-          (0.82, 0.3, 0.18, 0.02), (0.91, 0.27, 0.165, 0.025), (0.97, 0.16, 0.125, 0.03), (1.0, 0.1, 0.09, 0.03)]
+# Tronco: linhas (z, meia largura, frente, costas). Quadril estreito, peito largo e uma corcova atrás da nuca.
+TRONCO = [(0.12, 0.12, 0.085, 0.1), (0.165, 0.172, 0.13, 0.14), (0.3, 0.188, 0.155, 0.15), (0.42, 0.176, 0.15, 0.138),
+          (0.54, 0.212, 0.168, 0.158), (0.66, 0.27, 0.196, 0.198), (0.79, 0.292, 0.19, 0.226), (0.885, 0.258, 0.142, 0.222),
+          (0.955, 0.17, 0.095, 0.186), (1.0, 0.1, 0.06, 0.13)]
+QUINA = 0.42                                  # 1 = redondo, 0 = quadrado
+
+
+def medida(z):
+    return interp(TRONCO, z)
+
+
+def seco(z, ang, folga=0.0):
+    """Ponto da superfície do tronco na altura z: ang 0 = frente (-Y), 90 = lado esquerdo do modelo (+X), 180 = costas."""
+    w, f, b = medida(z)
+    a = math.radians(ang)
+    c, s = math.sin(a), -math.cos(a)
+    return Vector(((w + folga) * math.copysign(abs(c) ** QUINA, c), ((f if s < 0 else b) + folga) * math.copysign(abs(s) ** QUINA, s), z))
+
+
+def tronco(bm, n=20):
+    rings = [[bm.verts.new(seco(r[0], 360 * (k + 0.5) / n)) for k in range(n)] for r in TRONCO]
+    for a, b in zip(rings, rings[1:]):
+        for k in range(n):
+            bm.faces.new((a[k], a[(k + 1) % n], b[(k + 1) % n], b[k]))
+    bm.faces.new(rings[0][::-1])
+    bm.faces.new(rings[-1])
+
+
+def placa(bm, x0, x1, z0, z1, alto, canto=0.02, cols=6, rows=4, mi=1):
+    """Almofada de pele na frente do tronco: retângulo de cantos cortados, mais alto no meio do que na beirada."""
+    def frente(x, z):
+        w, f, _ = medida(z)
+        return -f * max(0.0, 1 - min(1, abs(x) / w) ** (2 / QUINA)) ** (QUINA / 2)
+    grid = []
+    for r in range(rows + 1):
+        v = r / rows
+        z, line = z0 + (z1 - z0) * v, []
+        cut = canto if r in (0, rows) else 0
+        for c in range(cols + 1):
+            u = c / cols
+            x = (x0 + cut) + (x1 - x0 - 2 * cut) * u
+            borda = min(1, min(u, 1 - u) * 5, min(v, 1 - v) * 4)
+            line.append(bm.verts.new((x, frente(x, z) - alto * (0.45 + 0.55 * borda), z)))
+        grid.append(line)
+    fs = [bm.faces.new((a[c], a[c + 1], b[c + 1], b[c])) for a, b in zip(grid, grid[1:]) for c in range(cols)]
+    edge = grid[0] + [r[-1] for r in grid[1:]] + grid[-1][-2::-1] + [r[0] for r in grid[-2:0:-1]]
+    back = [bm.verts.new(v.co + Vector((0, alto * 2, 0))) for v in edge]
+    fs += [bm.faces.new((edge[k], back[k], back[(k + 1) % len(edge)], edge[(k + 1) % len(edge)])) for k in range(len(edge))]
+    for f in fs:
+        f.material_index = mi
+
+
+def camada(bm, de, ate, topo, base, folga, dentes, fundo=0.075):
+    """Camada de pelo sobre o tronco, com a barra recortada em dentes largos. Ângulos como em seco(); a barra desce até as costas."""
+    n = dentes * 2
+    cols, passos = [], 4
+    for k in range(n + 1):
+        ang = de + (ate - de) * k / n
+        perto = 0.5 - 0.5 * math.cos(math.radians(ang))                          # 0 na frente, 1 nas costas
+        fim = base[0] + (base[1] - base[0]) * perto + (fundo if k % 2 else 0)
+        col = []
+        for r in range(passos + 1):
+            t = r / passos
+            z = topo + (fim - topo) * t
+            abre = folga * (0.25 + 0.75 * t) if 0 < k < n else -0.022            # solta embaixo; as pontas entram no corpo, sem fresta
+            col.append(bm.verts.new(seco(z, ang, abre)))
+        cols.append(col)
+    for a, b in zip(cols, cols[1:]):
+        for r in range(passos):
+            bm.faces.new((a[r], b[r], b[r + 1], a[r + 1]))
+    # Barra: desce para dentro até o corpo. Fica escura, e o recorte aparece mesmo com luz fraca.
+    dentro = [bm.verts.new(seco(max(0.13, c[-1].co.z - 0.028), de + (ate - de) * k / n, -0.004)) for k, c in enumerate(cols)]
+    for k in range(n):
+        bm.faces.new((cols[k][-1], cols[k + 1][-1], dentro[k + 1], dentro[k])).material_index = 2
+
+
 CABECA = [(-0.06, 0.09, 0.09, 0.02), (0.0, 0.135, 0.14, 0.01), (0.07, 0.158, 0.17, 0.01), (0.2, 0.168, 0.178, 0.015),
           (0.3, 0.158, 0.165, 0.025), (0.365, 0.118, 0.125, 0.032), (0.39, 0.06, 0.07, 0.04)]
 
@@ -227,9 +303,16 @@ def box_uv(ob, k=1.6):
 
 def gorila():
     bm = bmesh.new()
-    loft(bm, TRONCO)
-    plate(bm, TRONCO, [(0.27, 0.07), (0.34, 0.115), (0.48, 0.14), (0.62, 0.155), (0.74, 0.16), (0.81, 0.13), (0.85, 0.06)], 0.014, 1)
-    body = finish("Gorila_Corpo", bm, [PELO, PELE], angle=50)
+    tronco(bm)
+    camada(bm, 50, 310, 0.7, (0.46, 0.27), 0.034, 6)                               # manto: duas camadas nas costas e nos lados
+    camada(bm, 38, 322, 0.985, (0.76, 0.56), 0.052, 7)
+    for k in (-1, 1):                                                              # peito em dois blocos, barriga em seis
+        x = sorted((0.004 * k, 0.205 * k))
+        placa(bm, x[0], x[1], 0.59, 0.795, 0.026, 0.026, 6, 5)
+        for z0, z1, w in ((0.468, 0.582, 0.148), (0.352, 0.462, 0.134), (0.236, 0.346, 0.116)):
+            x = sorted((0.004 * k, w * k))
+            placa(bm, x[0], x[1], z0, z1, 0.015, 0.014, 4, 3)
+    body = finish("Gorila_Corpo", bm, [PELO, PELE, SOMBRA], angle=38)
 
     bm = bmesh.new()                                                               # cabeça: origem no pescoço
     loft(bm, CABECA, n=14)
@@ -275,8 +358,8 @@ def bloco(bm, a, b, w, h, mi=0, bevel=0.008):
     box(bm, (a + b) / 2, (w, d.length + min(w, h) * 0.35, h), mi, rot, bevel)      # sobra um pouco nas juntas
 
 
-def mao(name, scale, m_back, m_palm, claws=None):
-    """Mão direita em blocos, palma para baixo, dedos para a frente (-Y), origem no pulso."""
+def mao(name, scale, m_back, m_palm, claws):
+    """Mão direita do monstro em blocos, palma para baixo, dedos para a frente (-Y), origem no pulso."""
     bm = bmesh.new()
     k = scale
     box(bm, (0, -0.062 * k, 0), (0.142 * k, 0.135 * k, 0.062 * k), 0, None, 0.013 * k)
@@ -284,24 +367,55 @@ def mao(name, scale, m_back, m_palm, claws=None):
     n, passo = 4, 0.0365
     for i in range(n):
         x = (i - (n - 1) / 2) * passo
-        l = (0.066, 0.078, 0.074, 0.058)[i] * k * (1.45 if claws else 0.85)
+        l = (0.066, 0.078, 0.074, 0.058)[i] * k * 1.45
         a = Vector((x * k, -0.122 * k, 0.002 * k))
         b = a + Vector((x * 0.14 * k, -l * 0.52, -0.005 * k))
         c = b + Vector((x * 0.06 * k, -l * 0.48, -0.026 * k))
         bloco(bm, a, b, 0.032 * k, 0.036 * k, 0, 0.006 * k)
-        bloco(bm, b, c, 0.0305 * k, 0.033 * k, 1 if claws else 0, 0.006 * k)
-        if claws:
-            cone(bm, c, c + Vector((0, -0.055 * k, -0.035 * k)), 0.013 * k, 0, 2, 4)
-        else:
-            box(bm, c + Vector((0, 0.008 * k, -0.017 * k)), (0.024 * k, 0.026 * k, 0.008 * k), 1, rx(28), 0.002 * k)     # ponta
+        bloco(bm, b, c, 0.0305 * k, 0.033 * k, 1, 0.006 * k)
+        cone(bm, c, c + Vector((0, -0.055 * k, -0.035 * k)), 0.013 * k, 0, 2, 4)
     t = Vector((-0.062 * k, -0.045 * k, -0.006 * k))                                # polegar para dentro
     t1 = t + Vector((-0.036 * k, -0.026 * k, -0.008 * k))
     t2 = t1 + Vector((-0.012 * k, -0.036 * k, -0.012 * k))
     bloco(bm, t, t1, 0.036 * k, 0.036 * k, 0, 0.007 * k)
-    bloco(bm, t1, t2, 0.032 * k, 0.033 * k, 1 if claws else 0, 0.006 * k)
-    if claws:
-        cone(bm, t2, t2 + Vector((-0.012 * k, -0.045 * k, -0.025 * k)), 0.013 * k, 0, 2, 4)
-    ob = finish(name, bm, [m_back, m_palm] + ([claws] if claws else []), angle=30)
+    bloco(bm, t1, t2, 0.032 * k, 0.033 * k, 1, 0.006 * k)
+    cone(bm, t2, t2 + Vector((-0.012 * k, -0.045 * k, -0.025 * k)), 0.013 * k, 0, 2, 4)
+    ob = finish(name, bm, [m_back, m_palm, claws], angle=30)
+    box_uv(ob)
+    return ob
+
+
+def mao_gorila(name):
+    """Mão direita do jogador: dorso de pelo em camadas, dedos e palma de pele. Palma para baixo, dedos em -Y, origem no pulso."""
+    bm = bmesh.new()
+    box(bm, (0, -0.094, 0.004), (0.24, 0.19, 0.09), 1, None, 0.02)                  # palma
+    box(bm, (0, -0.094, -0.038), (0.19, 0.14, 0.03), 1, None, 0.011)                # almofada
+    # Dorso: duas lajes de pelo, a de trás por cima da outra, com a frente em dentes largos.
+    for y0, y1, w, z, h, dentes in ((0.03, -0.165, 0.254, 0.042, 0.036, 4), (0.05, -0.085, 0.228, 0.064, 0.038, 3)):
+        frente = [(w * (k / (dentes * 2) - 0.5), y1 + (0.0 if k % 2 else 0.04)) for k in range(dentes * 2 + 1)]
+        pts = [(-w / 2, y0)] + frente + [(w / 2, y0)]
+        up = [bm.verts.new((x * (0.93 if y < y0 else 0.8), y, z + h / 2 - (0.012 if y < y0 else 0))) for x, y in pts]
+        low = [bm.verts.new((x, y, z - h / 2)) for x, y in pts]
+        bm.faces.new(up)
+        bm.faces.new(low[::-1])
+        for k in range(len(pts)):
+            q = (k + 1) % len(pts)
+            bm.faces.new((up[k], low[k], low[q], up[q]))
+    # Quatro dedos grossos de dois blocos, um pouco dobrados, com unha chata.
+    for k, l in enumerate((0.108, 0.126, 0.12, 0.096)):
+        x = (k - 1.5) * 0.0605
+        a = Vector((x, -0.178, 0.004))
+        b = a + Vector((x * 0.09, -l * 0.52, -0.004))
+        c = b + Vector((x * 0.04, -l * 0.48, -0.018))
+        bloco(bm, a, b, 0.0585, 0.062, 1, 0.011)
+        bloco(bm, b, c, 0.055, 0.054, 1, 0.011)
+        box(bm, c + Vector((0, 0.004, 0.026)), (0.032, 0.028, 0.006), 2, rx(18), 0.002)
+    # Polegar grosso, aberto para dentro.
+    t = [Vector((-0.1, -0.056, -0.006)), Vector((-0.156, -0.1, -0.014)), Vector((-0.17, -0.158, -0.022))]
+    bloco(bm, t[0], t[1], 0.064, 0.062, 1, 0.012)
+    bloco(bm, t[1], t[2], 0.058, 0.054, 1, 0.011)
+    box(bm, t[2] + Vector((-0.002, 0.004, 0.027)), (0.033, 0.028, 0.006), 2, rx(14) @ rz(-12), 0.002)
+    ob = finish(name, bm, [PELO, PELE, UNHA], angle=30)
     box_uv(ob)
     return ob
 
@@ -487,7 +601,7 @@ def itens():
     return out
 
 
-objs = gorila() + chapeus() + [mao("Gorila_Mao", 1.5, PELO, PELE)] + monstro() \
+objs = gorila() + chapeus() + [mao_gorila("Gorila_Mao")] + monstro() \
     + [mao("Monstro_Mao", 1.55, MPELE, MCARNE, MOSSO)] + mako() + itens()
 
 # ------------------------------------------------------------------ exportar (com a origem de cada um no zero)

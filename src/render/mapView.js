@@ -4,25 +4,18 @@ import { CELL } from '../mapdata.js';
 import { LEVEL } from '../map.js';
 import { makeRng, v3 } from '../vec.js';
 import { surface, lit } from './materials.js';
+import { MapScene } from './mapScene.js';
 
 const L = LEVEL;
 
-export class MapView {
+export class MapView extends MapScene {
   constructor(map, assets) {
-    this.map = map; this.assets = assets;
-    this.group = new THREE.Group();
-    this.owned = [];                      // geometrias e materiais desta partida, para liberar depois
+    super(map, assets);
     this.lamps = placeLamps(map);
     this.#statics();
     this.#props();
-    this.#water();
+    this.addWater();
   }
-
-  dispose() {
-    this.group.removeFromParent();
-    for (const o of this.owned) o.dispose();
-  }
-  #own(x) { this.owned.push(x); return x; }
 
   // ---------------------------------------------------------------- luz das lâmpadas
 
@@ -149,14 +142,14 @@ export class MapView {
 
     for (const [k, s] of Object.entries(sets)) {
       if (!s.i.length) continue;
-      const g = this.#own(new THREE.BufferGeometry());
+      const g = this.own(new THREE.BufferGeometry());
       g.setAttribute('position', new THREE.Float32BufferAttribute(s.p, 3));
       g.setAttribute('normal', new THREE.Float32BufferAttribute(s.n, 3));
       g.setAttribute('uv', new THREE.Float32BufferAttribute(s.u, 2));
       g.setAttribute('baked', new THREE.Float32BufferAttribute(s.b, 3));
       g.setAttribute('bakedFlick', new THREE.Float32BufferAttribute(s.f, 3));
       g.setIndex(s.i);
-      const m = new THREE.Mesh(g, this.#own(mats[k]));
+      const m = new THREE.Mesh(g, this.own(mats[k]));
       m.receiveShadow = true; m.castShadow = k !== 'ceiling';
       this.group.add(m);
     }
@@ -165,45 +158,38 @@ export class MapView {
   // ---------------------------------------------------------------- peças soltas
 
   /** Clona um modelo do Blender já com a luz do lugar. */
-  #place(name, pos, light = null) {
-    const l = light ?? { value: this.sample(v3(pos.x, pos.y + 0.8, pos.z), new THREE.Color()) };
-    const o = this.assets.instance(name, l, this.owned);
-    o.position.set(pos.x, pos.y, pos.z);
-    this.group.add(o);
-    return o;
-  }
 
   #props() {
     const { map, assets } = this, tx = assets.textures;
     for (const l of this.lamps) {
-      const o = this.#place('Luminaria', { x: l.pos.x, y: l.pos.y + 0.12, z: l.pos.z }, { value: new THREE.Color(0.1, 0.1, 0.1) });
+      const o = this.place('Luminaria', { x: l.pos.x, y: l.pos.y + 0.12, z: l.pos.z }, { value: new THREE.Color(0.1, 0.1, 0.1) });
       o.rotation.y = l.turn ? Math.PI / 2 : 0;
       o.traverse((m) => { if (m.material?.name === 'GL_LuzLampada') { m.material.emissive.copy(l.color); m.material.emissiveIntensity = l.on ? 5 : 0; m.castShadow = false; l.bulb = m.material; } });
     }
-    for (const c of map.crates) this.#place('Caixa', c.pos).rotation.y = (Math.round(c.pos.x * 7) % 4) * Math.PI / 2;
-    this.#place('Recicladora', map.recycler.pos);
+    for (const c of map.crates) this.place('Caixa', c.pos).rotation.y = (Math.round(c.pos.x * 7) % 4) * Math.PI / 2;
+    this.place('Recicladora', map.recycler.pos);
 
-    const doorGeo = this.#own(new THREE.BoxGeometry(CELL, L.opening, 0.28));
+    const doorGeo = this.own(new THREE.BoxGeometry(CELL, L.opening, 0.28));
     this.doors = map.doors.map((d) => {
       const light = { value: this.sample(v3(d.pos.x + (d.alongX ? 0 : 1.3), 1.4, d.pos.z + (d.alongX ? 1.3 : 0)), new THREE.Color()) };
-      const face = this.#own(lit({ map: d.needsCard ? tx.lockedDoor : tx.door, roughness: 0.6, metalness: 0.2 }, light));
+      const face = this.own(lit({ map: d.needsCard ? tx.lockedDoor : tx.door, roughness: 0.6, metalness: 0.2 }, light));
       const m = new THREE.Mesh(doorGeo, face);
       m.rotation.y = d.alongX ? 0 : Math.PI / 2;
       m.position.set(d.pos.x, L.opening / 2, d.pos.z);
       m.castShadow = m.receiveShadow = true;
-      const led = new THREE.Mesh(this.#own(new THREE.BoxGeometry(0.22, 0.09, 0.34)), this.#own(new THREE.MeshBasicMaterial()));
+      const led = new THREE.Mesh(this.own(new THREE.BoxGeometry(0.22, 0.09, 0.34)), this.own(new THREE.MeshBasicMaterial()));
       led.position.set(0.72, 0.1, 0);
       m.add(led); this.group.add(m);
       return { d, m, led: led.material };
     });
 
-    const pane = this.#own(new THREE.PlaneGeometry(CELL, L.opening));
-    const bar = this.#own(new THREE.BoxGeometry(1, 1, 1));
-    const glass = this.#own(new THREE.MeshStandardMaterial({ map: tx.glass, transparent: true, roughness: 0.12, metalness: 0.1, side: THREE.DoubleSide, depthWrite: false }));
+    const pane = this.own(new THREE.PlaneGeometry(CELL, L.opening));
+    const bar = this.own(new THREE.BoxGeometry(1, 1, 1));
+    const glass = this.own(new THREE.MeshStandardMaterial({ map: tx.glass, transparent: true, roughness: 0.12, metalness: 0.1, side: THREE.DoubleSide, depthWrite: false }));
     this.windows = map.windows.map((w) => {
       const g = new THREE.Group();
       g.position.set(w.pos.x, 0, w.pos.z); g.rotation.y = w.alongX ? 0 : Math.PI / 2;
-      const frame = this.#own(lit({ map: tx.metal.map }, { value: this.sample(v3(w.pos.x + (w.alongX ? 0 : 1.2), 1.4, w.pos.z + (w.alongX ? 1.2 : 0)), new THREE.Color()) }));
+      const frame = this.own(lit({ map: tx.metal.map }, { value: this.sample(v3(w.pos.x + (w.alongX ? 0 : 1.2), 1.4, w.pos.z + (w.alongX ? 1.2 : 0)), new THREE.Color()) }));
       for (const [x, y, sx, sy] of [[0, 0.04, 2, 0.08], [0, 2.56, 2, 0.08], [-0.96, 1.3, 0.08, 2.6], [0.96, 1.3, 0.08, 2.6]]) {
         const b = new THREE.Mesh(bar, frame); b.position.set(x, y, 0); b.scale.set(sx, sy, 0.16); g.add(b);
       }
@@ -212,28 +198,19 @@ export class MapView {
       return { w, p };
     });
 
-    this.platforms = map.platforms.map((pf) => ({ pf, o: this.#place('Plataforma', { x: pf.pos.x, y: L.lower, z: pf.pos.z }) }));
+    this.platforms = map.platforms.map((pf) => ({ pf, o: this.place('Plataforma', { x: pf.pos.x, y: L.lower, z: pf.pos.z }) }));
 
     if (map.hatch) {
-      const m = new THREE.Mesh(this.#own(new THREE.BoxGeometry(CELL, 0.12, CELL)), this.#own(lit({ map: tx.hazard.map }, { value: this.sample(v3(map.hatch.pos.x, 1, map.hatch.pos.z), new THREE.Color()) })));
+      const m = new THREE.Mesh(this.own(new THREE.BoxGeometry(CELL, 0.12, CELL)), this.own(lit({ map: tx.hazard.map }, { value: this.sample(v3(map.hatch.pos.x, 1, map.hatch.pos.z), new THREE.Color()) })));
       m.position.set(map.hatch.pos.x, -0.06, map.hatch.pos.z); m.castShadow = m.receiveShadow = true;
       this.group.add(m); this.hatch = m;
     }
 
-    const NAMES = { gold: 'Ouro', diamond: 'Diamante', card: 'Cartao' };
-    const HALO = { gold: 0xffa52e, diamond: 0x59d0ff, card: 0xff4a2b };
-    this.items = map.items.map((it, i) => {
-      const light = { value: this.sample(v3(it.pos.x, it.pos.y + 0.4, it.pos.z), new THREE.Color()).addScalar(0.12) };
-      const o = this.#place(NAMES[it.kind], it.pos, light);
-      o.scale.setScalar(it.kind === 'card' ? 1.7 : 1.45);
-      const halo = new THREE.Sprite(this.#own(new THREE.SpriteMaterial({ map: tx.glow, color: HALO[it.kind], transparent: true, opacity: 0.32, blending: THREE.AdditiveBlending, depthWrite: false })));
-      halo.scale.setScalar(0.75); halo.position.y = 0.08; o.add(halo);
-      return { it, o, phase: i * 1.7 };
-    });
+    this.addItems();
 
     // Canos no alto dos corredores compridos (só enfeite, fora do alcance do raio da mão).
-    const pipe = this.#own(new THREE.CylinderGeometry(0.07, 0.07, 1, 8).rotateZ(Math.PI / 2));
-    const pipeMat = this.#own(lit({ map: tx.metal.map, metalness: 0.4, roughness: 0.5 }, { value: new THREE.Color(0.16, 0.15, 0.14) }));
+    const pipe = this.own(new THREE.CylinderGeometry(0.07, 0.07, 1, 8).rotateZ(Math.PI / 2));
+    const pipeMat = this.own(lit({ map: tx.metal.map, metalness: 0.4, roughness: 0.5 }, { value: new THREE.Color(0.16, 0.15, 0.14) }));
     for (let r = 1; r < map.H; r++) for (let c = 0, run = 0; c <= map.W; c++) {
       if (/[.hgdPM]/.test(map.up(c, r)) && map.up(c, r - 1) === '#') { run++; continue; }
       if (run >= 5) for (const k of [0, 1]) {
@@ -245,24 +222,6 @@ export class MapView {
     }
   }
 
-  #water() {
-    const tx = this.assets.textures;
-    this.waterMat = this.#own(new THREE.MeshStandardMaterial({
-      color: 0x0e3a38, emissive: 0x06201f, emissiveIntensity: 0.9, transparent: true, opacity: 0.8, roughness: 0.16, metalness: 0.2,
-      normalMap: tx.ripples.normalMap.clone(), side: THREE.DoubleSide,
-    }));
-    this.#own(this.waterMat.normalMap);
-    this.waterMat.normalMap.repeat.set(0.3, 0.3);
-    for (const w of this.map.water) {
-      const sx = w.max.x - w.min.x, sz = w.max.z - w.min.z;
-      const g = this.#own(new THREE.PlaneGeometry(sx, sz).rotateX(-Math.PI / 2));
-      const uv = g.attributes.uv;
-      for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * sx, uv.getY(i) * sz);
-      const m = new THREE.Mesh(g, this.waterMat);
-      m.position.set((w.min.x + w.max.x) / 2, L.waterTop, (w.min.z + w.max.z) / 2);
-      this.group.add(m);
-    }
-  }
 
   update(t, dt, flick) {
     for (const { d, m, led } of this.doors) {
@@ -271,14 +230,9 @@ export class MapView {
     }
     for (const { w, p } of this.windows) p.visible = !w.broken;
     for (const { pf, o } of this.platforms) o.position.y = pf.box.max.y;
-    for (const { it, o, phase } of this.items) {
-      o.visible = it.state === 'world';
-      o.position.set(it.pos.x, it.pos.y + 0.3 + Math.sin(t * 2 + phase) * 0.05, it.pos.z);
-      o.rotation.y = t * 0.9 + phase;
-    }
+    super.update(t);
     if (this.hatch) this.hatch.position.y += ((this.map.hatch.open ? 3.9 : -0.06) - this.hatch.position.y) * Math.min(1, dt * 9);
     for (const l of this.lamps) if (l.flicker && l.bulb) l.bulb.emissiveIntensity = 5 * flick;
-    this.waterMat.normalMap.offset.set(t * 0.012, t * 0.019);
   }
 }
 

@@ -77,5 +77,5 @@ export const MOVEMENT = {
   waterExitJump: 5.4,
 
   // --- modo monstro ---
-  monsterSpeedMult: 1.03,   // só a velocidade de corrida; bots x bots fica perto de 50% (±0,01 muda uns 9 pontos)
+  monsterSpeedMult: 1.05,   // só a velocidade de corrida; bots x bots fica perto de 50% (±0,01 muda uns 9 pontos)
 };

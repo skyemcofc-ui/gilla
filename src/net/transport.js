@@ -2,6 +2,7 @@
 import { Room } from './room.js';
 
 const OPEN_TIMEOUT = 8000;
+const OFFLINE = location.protocol === 'https:' ? 'Sem conexão com o servidor. Tente de novo daqui a pouco.' : 'Sem conexão com o servidor. Ele está rodando com npm start?';
 
 /** Identifica esta aba para o servidor devolver o mesmo corpo a quem recarrega a página ou cai. */
 function tabKey() {
@@ -28,7 +29,7 @@ export function connectRoom(code, name) {
       close: () => ws.close(),
       flush() { for (const m of early.splice(0)) t.onmessage?.(m); },
     };
-    const fail = () => { clearTimeout(timer); reject(new Error('Sem conexão com o servidor. Ele está rodando com npm start?')); };
+    const fail = () => { clearTimeout(timer); reject(new Error(OFFLINE)); };
     const timer = setTimeout(() => { fail(); ws.close(); }, OPEN_TIMEOUT);
     ws.onopen = () => { clearTimeout(timer); resolve(t); };
     ws.onerror = fail;

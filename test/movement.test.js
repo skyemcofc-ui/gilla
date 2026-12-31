@@ -229,14 +229,17 @@ test('a mão larga a porta que se abre', () => {
   assert.equal(s.hands[0].box === door && s.hands[0].gripping, false);
 });
 
-test('no chão só se anda para onde se olha', () => {
+test('no chão, W/A/S/D andam para os quatro lados e na diagonal, na mesma velocidade', () => {
   const walk = (o) => { const w = flat(), s = standing(w); for (let i = 0; i < 40; i++) stepMovement(s, input(o), w, DT); return s; };
-  for (const o of [{ strafe: 1 }, { strafe: -1 }, { forward: -1 }]) near(lenH(walk(o).vel), 0, 1e-6);
-  for (const yaw of [0, 1.1, -2.4]) {
-    const s = walk({ forward: 1, strafe: 1, yaw });
+  for (const yaw of [0, 1.1, -2.4]) for (const [forward, strafe] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1]]) {
+    const s = walk({ forward, strafe, yaw }), k = Math.hypot(forward, strafe);
     near(lenH(s.vel), M.runSpeed, 0.05);
-    near(s.vel.x, -Math.sin(yaw) * lenH(s.vel), 1e-6); near(s.vel.z, -Math.cos(yaw) * lenH(s.vel), 1e-6);
+    near(s.vel.x / lenH(s.vel), (-Math.sin(yaw) * forward + Math.cos(yaw) * strafe) / k, 1e-3);
+    near(s.vel.z / lenH(s.vel), (-Math.cos(yaw) * forward - Math.sin(yaw) * strafe) / k, 1e-3);
   }
+});
+
+test('a passada de braço no chão vai para onde se olha', () => {
   const push = dragToBodyDelta(80, 100, v3(0, 1, 0), 0);
   near(push.x, 0); assert.ok(push.z < 0, 'o puxão no chão também leva para a frente');
   assert.equal(len(dragToBodyDelta(80, -100, v3(0, 1, 0), 0)), 0, 'empurrar o chão não anda para trás');

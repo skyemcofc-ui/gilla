@@ -14,7 +14,7 @@ const canvas = $('view');
 const view = new View(canvas);
 const input = new KeyboardMouseInput(canvas);
 const sound = new Sound();
-const hud = new Hud({ onVote: vote });
+const hud = new Hud({ onVote: vote, onPick: (pick) => client?.choose(pick) });
 
 let client = null, transport = null, solo = false, now = 0, spawnKey = '';
 let attempt = 0;                    // só a última tentativa de entrar vale (clique duplo, "Jogar sozinho" no meio)
@@ -128,7 +128,8 @@ addEventListener('keydown', (e) => {
 });
 
 function vote(i) {
-  client?.vote(i);
+  if (client?.isHost && client.info.pick.map !== null) client.choose({ map: i });      // mapa já escolhido por ele: troca a escolha
+  else client?.vote(i);
   if (!input.engaged) input.engage();      // aproveita o gesto para capturar o mouse
 }
 

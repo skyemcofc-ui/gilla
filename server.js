@@ -1,6 +1,7 @@
 // Servidor do Gilla: entrega os arquivos da página e roda as salas multijogador (WebSocket em /ws).
 //   npm start      só nesta máquina
 //   npm run lan    também para a rede local (node server.js --lan)
+//   No Render      o próprio Render define RENDER e PORT; npm start já atende para fora
 import { createServer } from 'node:http';
 import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
@@ -21,7 +22,7 @@ const RATE = { messages: 200, bytes: 200e3, burst: 3, kick: 2000 };
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8',
-  '.glb': 'model/gltf-binary', '.png': 'image/png', '.svg': 'image/svg+xml',
+  '.glb': 'model/gltf-binary', '.png': 'image/png', '.svg': 'image/svg+xml', '.jpg': 'image/jpeg',
   '.mp3': 'audio/mpeg', '.ogg': 'audio/ogg', '.wav': 'audio/wav', '.m4a': 'audio/mp4',
 };
 
@@ -52,7 +53,7 @@ function lanAddresses() {
 }
 
 /** keepEmpty: segundos que uma sala vazia espera, parada, por quem caiu ou recarregou a página. */
-export function startServer({ port = 5178, host = '127.0.0.1', keepEmpty = 30 } = {}) {
+export function startServer({ port = 5178, host = '127.0.0.1', keepEmpty = 30, hosted = false } = {}) {
   const rooms = new Map();
   const http = createServer(serveFile);
   const wss = new WebSocketServer({ noServer: true, maxPayload: 32 * 1024 });
@@ -140,7 +141,7 @@ export function startServer({ port = 5178, host = '127.0.0.1', keepEmpty = 30 } 
   return new Promise((resolve, reject) => {
     http.once('error', reject);
     http.listen(port, host, () => {
-      const real = http.address().port, address = host === '0.0.0.0' ? lanAddresses()[0] : null;
+      const real = http.address().port, address = host === '0.0.0.0' && !hosted ? lanAddresses()[0] : null;      // hospedado: o endereço interno não serve a ninguém
       if (address) lan = `http://${address}:${real}`;
       resolve({
         port: real, rooms,
@@ -155,12 +156,13 @@ export function startServer({ port = 5178, host = '127.0.0.1', keepEmpty = 30 } 
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
-  const host = process.argv.includes('--lan') ? '0.0.0.0' : '127.0.0.1';
+  const hosted = !!process.env.RENDER;
+  const host = hosted || process.argv.includes('--lan') ? '0.0.0.0' : '127.0.0.1';
   const wanted = Number(process.env.PORT) || 5178;
   try {
-    const { port } = await startServer({ port: wanted, host });
-    console.log(`Gilla em http://localhost:${port}`);
-    if (host === '0.0.0.0') for (const a of lanAddresses()) console.log(`Na rede local: http://${a}:${port}`);
+    const { port } = await startServer({ port: wanted, host, hosted });
+    console.log(hosted ? `Gilla no Render, porta ${port}` : `Gilla em http://localhost:${port}`);
+    if (host === '0.0.0.0' && !hosted) for (const a of lanAddresses()) console.log(`Na rede local: http://${a}:${port}`);
   } catch (e) {
     if (e.code !== 'EADDRINUSE') throw e;
     console.error(`A porta ${wanted} já está em uso. O jogo já deve estar aberto em http://localhost:${wanted}; para usar outra: PORT=5180 npm start`);

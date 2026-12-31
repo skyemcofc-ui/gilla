@@ -13,6 +13,8 @@ const loop = (name, seconds, rest) => ({ files: files(name), loop: [PAD, PAD + M
 
 export const AMBIENCE = {
   // Fundo de cada mapa (um por vez), carregado só quando o mapa aparece.
+  room_floresta: loop('room_floresta', 24, { bus: 'ambience', gain: 0.5, lazy: true }),
+  room_backrooms: loop('room_backrooms', 24, { bus: 'ambience', gain: 0.5, lazy: true }),
   room_base: loop('room_base', 24, { bus: 'ambience', gain: 0.5, lazy: true }),
   room_estacao: loop('room_estacao', 24, { bus: 'ambience', gain: 0.5, lazy: true }),
   room_reciclagem: loop('room_reciclagem', 24, { bus: 'ambience', gain: 0.5, lazy: true }),

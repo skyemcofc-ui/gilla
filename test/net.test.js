@@ -10,6 +10,7 @@ import { createMoveState, stepMovement, LOST } from '../src/movement.js';
 import { GameMap } from '../src/map.js';
 import { GAME } from '../config/game.js';
 import { makeRng, dist, distH, copy, v3 } from '../src/vec.js';
+import { playOn } from './helpers.js';
 
 const DT = 1 / 60;
 const base = () => ({
@@ -77,8 +78,9 @@ test('o estado do corpo atravessa a rede inteiro', () => {
   }
 });
 
-test('previsão acompanha o servidor com 80 ms de atraso e variação', () => {
+for (const id of ['base', 'floresta', 'backrooms']) test(`previsão acompanha o servidor com 80 ms de atraso e variação (${id})`, () => {
   const rng = makeRng(9), room = new Room('AAA', 21);
+  playOn(room.match, id);
   const a = link(room, 'Ana', 0.08, 0.03, rng), b = link(room, 'Beto', 0.05, 0.02, rng);
   room.match.start();
   let t = 0, gap = 0, samples = 0, moved = 0, last = null;
@@ -143,6 +145,7 @@ test('comandos em rajada são gastos um por passo, e um atraso grande não fica 
 
 /** Caçada com a (monstro) de frente para b, os bots parados longe, e o tempo da fase no fim da revelação. */
 function face(m, a, b) {
+  playOn(m, 'base');
   for (let i = 0; i < 2000 && m.phase !== 'reveal'; i++) { m.time = Math.min(m.time, 0.1); m.step(DT); }
   const at = m.map.nav.list.find((x) => x.level === 0 && x.kind === 'floor' && !x.door && !x.window
     && [1, 2].every((k) => { const y = m.map.nav.at(0, x.c + k, x.r); return y?.kind === 'floor' && !y.door && !y.window; })).pos;
@@ -156,20 +159,22 @@ test('presa na mão com atraso: soltar e arrancar não dão tranco em ninguém',
   const rng = makeRng(3), room = new Room('MAO', 5), m = room.match;
   const a = link(room, 'Monstro', 0.08, 0.03, rng), b = link(room, 'Presa', 0.08, 0.03, rng);
   m.start(); face(m, a.server.player, b.server.player);
-  let hold = false, part = 0, walk = 0;
+  let hold = false, part = 0, walk = 0, grab = false, seen = 0;
   const run = (seconds, until = () => false) => {
     for (let t = 0; t < seconds && !until(); t += DT) {
       a.pump(); b.pump(); room.step();
-      a.client.update(DT, () => { const i = { ...base(), yaw: -Math.PI / 2, part, forward: walk }; i.hands[1].held = hold; return i; });
+      a.client.update(DT, () => { const i = { ...base(), yaw: -Math.PI / 2, part, grab, forward: walk }; i.hands[1].held = hold; return i; });
       b.client.update(DT, () => ({ ...base(), yaw: Math.PI / 2, forward: walk }));
     }
   };
-  run(0.6); hold = true;
+  run(0.6, () => { seen = a.client.preyInReach; return false; });
+  assert.equal(seen, b.client.id, 'o aviso do F aparece na tela do monstro');
+  hold = grab = true; run(0.05); grab = false;
   run(1.5, () => a.client.hold && b.client.isHeld);
   assert.ok(b.client.isHeld && a.client.move.frozen && b.client.move.frozen, 'os dois sabem da agarrada');
-  part = 1; run(1.5, () => b.client.move.lost === LOST.armL);
+  part = 1; run(2.5, () => b.client.move.lost === LOST.armL);
   assert.equal(b.client.move.lost, LOST.armL);
-  part = 0; run(0.3);
+  part = 0; run(1);
   // Solta e os dois saem andando: o cliente do monstro sabe quando volta a se mover.
   for (const c of [a, b]) { c.client.stats.corrections = 0; c.client.stats.maxError = 0; }
   hold = false; walk = 1;
@@ -196,6 +201,19 @@ test('modo de jogo: só o anfitrião, só valores válidos e só entre partidas'
   say(host, { t: 'mode', mode: 'monster' }); say(host, { t: 'start', mode: 'monster' });
   assert.equal(m.mode, 'tag', 'não muda no meio da partida');
   room.leave(host); assert.equal(room.hostId, guest.player.id); assert.equal(m.mode, 'tag', 'troca de anfitrião mantém o modo');
+});
+
+test('escolher mapa e monstro: só o dono da sala, e todos ficam sabendo', () => {
+  const room = new Room('DON', 1), sent = [], host = room.join({ send() {} }, 'A', 'chave-da-aba-1'), guest = room.join({ send: (s) => sent.push(s) }, 'B', 'chave-da-aba-2'), m = room.match;
+  const say = (c, o) => room.receive(c, JSON.stringify(o)), info = () => { room.step(); room.step(); return JSON.parse(sent.filter((x) => x.includes('"info"')).at(-1)); };
+  say(guest, { t: 'pick', map: 1, hunter: guest.player.id }); assert.deepEqual(m.choice, { map: null, hunter: 0 });
+  say(host, { t: 'pick', map: 1 }); say(host, { t: 'pick', hunter: guest.player.id });
+  assert.deepEqual(info().pick, { map: 1, hunter: guest.player.id });
+  for (const map of ['1', [1], {}, true, -1, 1e9]) { say(host, { t: 'pick', map, hunter: map }); assert.deepEqual(m.choice, { map: 1, hunter: guest.player.id }); }
+  room.leave(guest); assert.equal(m.choice.hunter, 0);
+  say(host, { t: 'pick', hunter: guest.player.id });
+  const back = room.join({ send() {} }, 'B', 'chave-da-aba-2');
+  assert.equal(back.player, guest.player); assert.equal(m.choice.hunter, 0, 'a escolha era do bot, não de quem voltou');
 });
 
 test('quem recarrega a página volta para o mesmo corpo; nomes iguais ganham número', () => {
@@ -272,17 +290,18 @@ test('servidor real: o monstro agarra, arranca e elimina, e as duas telas concor
     const m = srv.rooms.get('GARRA').match, A = m.player(a.client.id), B = m.player(b.client.id);
     face(m, A, B);
     await play(all, 1500, () => a.client.phase === 'hunt' && b.client.controlling);
-    a.want = still({ hands: right() });
+    a.want = still({ grab: true, hands: right() });
     await play(all, 2000, () => a.client.hold && b.client.isHeld);
+    a.want = still({ hands: right() });
     assert.equal(a.client.hold.prey, b.client.id); assert.equal(b.client.isHeld, true);
     a.want = still({ hands: right(), part: 2 });
-    await play(all, 2000, () => b.client.move.lost === LOST.armR);
+    await play(all, 3000, () => b.client.move.lost === LOST.armR);
     const seen = () => a.client.sampleWorld().players.find((p) => p.id === b.client.id);
     await play(all, 400, () => seen().lost === LOST.armR);
     assert.equal(b.client.move.lost, LOST.armR); assert.equal(seen().lost, LOST.armR);
     a.want = still({ hands: right() }); await play(all, 150);
     a.want = still({ hands: right(), part: 3 });
-    await play(all, 2500, () => !b.client.alive);
+    await play(all, 4500, () => !b.client.alive);
     assert.equal(b.client.alive, false); assert.equal(b.client.controlling, false); assert.equal(B.alive, false);
     for (const c of all) {
       const types = c.client.events.map((e) => e.type);

@@ -11,7 +11,8 @@ export class KeyboardMouseInput {
     this.buttons = [false, false];
     this.dx = 0; this.dy = 0;
     this.yaw = 0; this.pitch = 0;
-    this.jumpPressed = false; this.use = false;
+    this.jumpPressed = false; this.use = false; this.grab = false;
+    this.clicks = 0;                   // cliques desde o último passo: a presa se debate com eles
     this.autoBhop = false;
     this.engaged = false;              // o jogador está no controle (clicou e não apertou Esc)
     this.gripping = () => false;       // main.js informa: com a mão presa o arrasto também empurra
@@ -41,7 +42,7 @@ export class KeyboardMouseInput {
     if (!this.engaged) return;
     this.engaged = false;
     this.keys.clear(); this.buttons = [false, false];
-    this.dx = this.dy = 0; this.jumpPressed = this.use = false;
+    this.dx = this.dy = 0; this.jumpPressed = this.use = this.grab = false; this.clicks = 0;
     if (document.pointerLockElement) document.exitPointerLock();
     this.onchange();
   }
@@ -53,6 +54,7 @@ export class KeyboardMouseInput {
     if (down && !e.repeat) {
       if (e.code === 'Space') this.jumpPressed = true;
       if (e.code === 'KeyE') this.use = true;
+      if (e.code === 'KeyF') this.grab = true;
       if (e.code === 'Tab') this.autoBhop = !this.autoBhop;
       this.onkey(e.code);
     }
@@ -63,6 +65,7 @@ export class KeyboardMouseInput {
     if (e.button === 0) this.buttons[0] = down;
     else if (e.button === 2) this.buttons[1] = down;
     else return;
+    if (down) this.clicks++;
     if (this.engaged) e.preventDefault();
   }
 
@@ -81,10 +84,11 @@ export class KeyboardMouseInput {
       forward: k('KeyW') - k('KeyS'), strafe: k('KeyD') - k('KeyA'),
       yaw: this.yaw, pitch: this.pitch,
       jumpPressed: this.jumpPressed, jumpHeld: this.keys.has('Space'), autoBhop: this.autoBhop, use: this.use,
+      grab: this.grab, clicks: Math.min(3, this.clicks),                  // monstro agarra; presa se debate
       part: k('Digit1') ? 1 : k('Digit2') ? 2 : k('Digit3') ? 3 : 0,      // monstro com a presa na mão
       hands: [hand(0), hand(1)],
     };
-    this.jumpPressed = this.use = false;
+    this.jumpPressed = this.use = this.grab = false; this.clicks = 0;
     this.dx = this.dy = 0;
     return out;
   }

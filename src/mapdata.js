@@ -8,7 +8,23 @@ export const CELL = 2;
 
 export const MAPS = [
   // Os dois principais são malhas (ver meshmap.js e tools/maps/): não têm planta em texto.
-  
+  {
+    id: 'floresta', name: 'Floresta', main: true, blurb: 'Árvores gigantes para escalar, caverna e cânion.', thumb: 'assets/maps/floresta.jpg',
+    lamp: 0xffd9a0, accent: 0xff9a4a, fog: 0x0a141c,
+    air: { density: 0.016, torch: 40, ambient: 0.3, sky: 0x86a8d0, ground: 0x2a2f38, far: 190 },
+    light: { lamp: 1.1, sky: [0.11, 0.17, 0.28], sun: [0.24, 0.34, 0.52] },          // noite de lua no modo monstro
+    day: {                                                                       // e dia no Tag
+      fog: 0x9cc4dc, air: { density: 0.008, torch: 0, ambient: 0.9, sky: 0xcfe6ff, ground: 0x6b6a4a, far: 230 },
+      light: { lamp: 1, sky: [0.75, 0.85, 0.98], sun: [1.9, 1.7, 1.25] },
+    },
+  },
+  {
+    id: 'backrooms', name: 'Backrooms', main: true, blurb: 'Labirinto amarelo, sala do ouro e salão alagado.', thumb: 'assets/maps/backrooms.jpg',
+    lamp: 0xfff0b8, accent: 0xffd84a, fog: 0x17140a,
+    air: { density: 0.04, torch: 11, ambient: 0.05, sky: 0xfff0c0, ground: 0x4a4020, far: 110 },
+    light: { lamp: 0.19, sky: [0, 0, 0], sun: [0, 0, 0] },
+    day: { fog: 0x2e2813, air: { density: 0.014, torch: 0, ambient: 0.12, sky: 0xfff0c0, ground: 0x4a4020, far: 110 }, light: { lamp: 0.72, sky: [0, 0, 0], sun: [0, 0, 0] } },
+  },
   {
     id: 'base', name: 'Base Abandonada', blurb: 'Salas pequenas, muitas portas, dois corredores longos.',
     lamp: 0xffb066, accent: 0xff7a2e, fog: 0x0b0d10,

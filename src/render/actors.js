@@ -6,7 +6,7 @@ import { armPath, LOST } from '../movement.js';
 import { makeLight } from './materials.js';
 import { Arm, squareTube } from './arm.js';
 import { LIFT, NECK, SHOULDER } from './grip.js';
-import { furMaterial, makeStump } from './pieces.js';
+import { ARM_STUMP, furMaterial, makeStump } from './pieces.js';
 
 const HATS = [null, 'Chapeu_Balde', 'Chapeu_Festa', null, null, 'Chapeu_Balde', null, 'Chapeu_Festa'];
 const V = () => new THREE.Vector3();
@@ -73,7 +73,7 @@ export class Actor {
     const t = new THREE.CanvasTexture(c);
     t.magFilter = THREE.NearestFilter; t.colorSpace = THREE.SRGBColorSpace;
     const m = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 0.066), new THREE.MeshBasicMaterial({ map: t, transparent: true, color: 0xb0b0b0 }));
-    m.position.set(0, 0.79, 0.19);
+    m.position.set(0, 0.745, 0.224);                     // em cima da placa do peito
     m.userData.noGhost = true;
     this.tag = m;
     this.owned.push(t, m.geometry, m.material);
@@ -104,7 +104,7 @@ export class Actor {
     if (on === this.firstPerson) return;
     this.firstPerson = on;
     this.light.limit.value = on ? 0.62 : 2.4;
-    for (const a of this.arms) a.group.traverse((m) => { if (m.isMesh) m.castShadow = !on; });
+    for (const a of this.arms) { a.slim = on ? 0.86 : 1; a.group.traverse((m) => { if (m.isMesh) m.castShadow = !on; }); }
   }
 
   /** Partes que faltam (bits de LOST): somem e deixam a ponta à mostra. */
@@ -117,7 +117,7 @@ export class Actor {
         const s = makeStump(this.assets, this.look, this.light, this.owned, this.fur);
         if (i === 2) { s.position.set(0, NECK - 0.015, 0.03); s.scale.set(1, 0.7, 1); } else {
           const k = i ? -1 : 1;                             // no espaço do modelo, a esquerda é +X
-          s.position.set(k * (SHOULDER.side - 0.03), SHOULDER.up - 0.02, 0.01);
+          s.position.set(k * (SHOULDER.side - 0.05), SHOULDER.up - 0.02, 0.01); s.scale.setScalar(ARM_STUMP);
           s.quaternion.setFromUnitVectors(up.set(0, 1, 0), tmp.set(k, -0.12, 0.04).normalize());
         }
         this.torso.add(s); this.stumps[i] = s;
