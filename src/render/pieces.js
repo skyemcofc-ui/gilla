@@ -88,6 +88,12 @@ export class Pieces {
     this.burst(at, 0xff7a1c, count, null, 0xd02a08);
   }
 
+  /** Lascas de gelo de quem acabou de ser congelado ou salvo. */
+  chips(at, count) {
+    this.light.value.setRGB(1.1, 1.5, 1.7);
+    this.burst(at, 0xbfe9ff, count, null, 0xffffff);
+  }
+
   /** Solta o braço i do personagem, a partir da pose em que ele está agora. */
   arm(actor, i, push, sample) {
     const src = actor.arms[i], owned = [], light = makeLight(), look = actor.look, fur = furMaterial(this.assets, look, light);

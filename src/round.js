@@ -1,18 +1,19 @@
 // Partida: lobby -> [voto -> revelação -> caçada -> resultado] x rodadas -> fim.
-// Dois modos: 'monster' (um monstro caça e arranca partes) e 'tag' (quem é tocado vira pegador).
+// Três modos: 'monster' (um monstro caça e arranca partes), 'tag' (quem é tocado vira pegador) e 'freeze'
+// (Congela: quem é tocado vira estátua até um amigo encostar).
 // Pura simulação. Quem chama fornece os comandos dos humanos (stepHuman) e o relógio (step).
 import { GAME } from '../config/game.js';
 import { MAPS } from './mapdata.js';
 import { createMap } from './meshmap.js';
 import { Player } from './player.js';
-import { MonsterBag, Sonar, Mako, findTagged, findPrey, aimedPart, partGone, partBit, canMove, PARTS } from './monster.js';
+import { MonsterBag, Sonar, Mako, findTagged, findPrey, touching, aimedPart, partGone, partBit, canMove, PARTS } from './monster.js';
 import { LOST } from './movement.js';
 import { BotBrain } from './bots.js';
 import { makeRng, v3, copy, dist, yawOf, sub } from './vec.js';
 
 // Mapas em que os bots votam: os principais ou, quando nenhum está marcado, todos.
 const MAIN = MAPS.some((m) => m.main) ? MAPS.flatMap((m, i) => (m.main ? [i] : [])) : MAPS.map((_, i) => i);
-export const MODES = ['monster', 'tag'];
+export const MODES = ['monster', 'tag', 'freeze'];
 const BOT_NAMES = ['Tião', 'Bugre', 'Nara', 'Zeca', 'Moema', 'Faísca', 'Cotia'];
 
 export class Match {
@@ -65,7 +66,7 @@ export class Match {
   addHuman(name) {
     if (this.humans.length >= GAME.maxHumans) return null;
     const bots = this.players.filter((p) => p.isBot);
-    const bot = bots.find((p) => p.alive && !p.isMonster) ?? bots.find((p) => !p.isMonster) ?? bots[0];
+    const bot = bots.find((p) => p.alive && !p.isMonster && !p.ice) ?? bots.find((p) => !p.isMonster) ?? bots[0];
     let p = bot;
     if (bot) { this.#unchoose(bot); bot.isBot = false; bot.brain = null; bot.name = name; bot.resetMatch(); }
     else p = this.#newPlayer(name, false);     // entra assistindo até a próxima rodada
@@ -95,8 +96,12 @@ export class Match {
 
   // ---------------------------------------------------------------- fases
 
-  get isTag() { return this.mode === 'tag'; }
-  get rounds() { return this.isTag ? GAME.tag.rounds : GAME.rounds; }
+  /** Brincadeira de pegar (Tag ou Congela): só perseguição e toque, sem itens, sonar, Mako nem poderes. */
+  get isTag() { return this.mode !== 'monster'; }
+  get isFreeze() { return this.mode === 'freeze'; }
+  /** Números do modo atual; no modo monstro eles ficam soltos em GAME. */
+  get rules() { return this.isTag ? GAME[this.mode] : GAME; }
+  get rounds() { return this.rules.rounds; }
 
   /** Só entre partidas. */
   setMode(mode) {
@@ -154,30 +159,36 @@ export class Match {
     this.round++;
     this.fillBots();
     this.map = createMap(MAPS[this.voteWinner].id, { dry: this.isTag });
-    // No Tag é só perseguição: sem itens, sem sonar e com a área do Mako fechada.
     this.mako = this.isTag || !this.map.water.length ? null : new Mako(this.map, this.round);
     if (this.isTag) for (const it of this.map.items) it.state = 'done';
     this.sonar.reset(); this.hold = null; this.pause = 0;
     this.monster = this.bag.pick(this.players, this.chosenHunter);
+    const hunters = [this.monster];
+    if (this.isFreeze && this.players.length >= GAME.freeze.twoHuntersAt) hunters.push(this.bag.pick(this.players.filter((p) => p !== this.monster)));
     const { prey, monster } = this.map.spawns;
     let i = 0;
     for (const p of this.players) {
-      const isM = p === this.monster, n = isM ? 0 : i++;
-      const base = isM ? monster[0] : prey[n % prey.length];
-      const off = Math.floor(n / prey.length) * 0.8;     // mais gente que pontos: abre espaço
-      const pos = v3(base.x + off, base.y + 0.02, base.z);
+      const isM = hunters.includes(p), n = isM ? hunters.indexOf(p) : i++, spots = isM ? monster : prey;
+      const base = spots[n % spots.length];
+      const pos = this.#beside(base, Math.floor(n / spots.length) * 0.8);     // mais gente que pontos: abre espaço
       const c = v3(this.map.W, 0, this.map.H);
       p.spawn(pos, yawOf(sub(c, pos)), isM);
-      if (this.isTag) p.move.speedMult = isM ? GAME.tag.speedMult : 1;
+      if (this.isTag) { p.move.speedMult = isM ? this.rules.speedMult : 1; p.move.beast = false; }      // os poderes são só do monstro
       p.move.frozen = isM;
       p.brain?.reset();
     }
-    this.phase = 'reveal'; this.time = this.isTag ? GAME.tag.revealTime : GAME.revealTime;
-    this.emit('reveal', { by: this.monster.id });
+    this.phase = 'reveal'; this.time = this.rules.revealTime;
+    this.emit('reveal', { by: this.monster.id, hunters: hunters.map((p) => p.id) });
+  }
+
+  /** Ponto ao lado de `base`, a `off` metros, para o lado em que couber um corpo. */
+  #beside(base, off) {
+    const at = (x, z) => v3(base.x + x, base.y + 0.02, base.z + z), ways = [at(off, 0), at(-off, 0), at(0, off), at(0, -off)];
+    return ways.find((p) => !this.map.world.bodyOverlaps(p, 0.32, 1.3)) ?? at(0, 0);
   }
 
   #beginHunt() {
-    this.phase = 'hunt'; this.time = this.isTag ? GAME.tag.huntTime : GAME.huntTime;
+    this.phase = 'hunt'; this.time = this.rules.huntTime;
     this.#updateFrozen();
     this.emit('hunt');
   }
@@ -186,9 +197,13 @@ export class Match {
     this.phase = 'result'; this.time = GAME.resultTime;
     this.hold = null; this.pause = 0;
     for (const p of this.players) p.stun = 0;
+    const ids = (test) => this.players.filter((p) => p.alive && test(p)).map((p) => p.id);
+    this.result = { winner, survivors: ids((p) => !p.isMonster && !p.ice), hunters: ids((p) => p.isMonster) };
+    const { pointsLast = 0, pointsFree = pointsLast, pointsAll = 0 } = this.rules;
+    for (const id of this.result.survivors) this.player(id).score += pointsFree;
+    if (winner === 'monster') for (const id of this.result.hunters) this.player(id).score += pointsAll;
+    else for (const p of this.players) p.ice = 0;          // acabou o tempo: todos voltam a se mexer
     this.#updateFrozen();
-    this.result = { winner, survivors: this.players.filter((p) => p.alive && !p.isMonster).map((p) => p.id) };
-    if (this.isTag) for (const id of this.result.survivors) this.player(id).score += GAME.tag.pointsLast;
     this.emit('result', { winner });
   }
 
@@ -206,7 +221,8 @@ export class Match {
       if (e.type === 'break') {
         const w = this.map.breakWindow(e.box);
         if (w) { p.noise = 24; this.emit('glass', { pos: copy(e.point), window: w.id, by: p.id }); }
-      } else if (e.type !== 'release') {
+      } else if (e.type === 'roar') this.#roar(p);
+      else if (e.type !== 'release') {
         this.emit(e.type, { by: p.id, pos: copy(p.move.pos), speed: e.speed ?? 0 });
       }
     }
@@ -214,12 +230,20 @@ export class Match {
       if (p.move.onGround) p.safe = copy(p.move.pos);
       else if (p.move.pos.y < this.map.data.bottom && p.safe) { p.move.pos = copy(p.safe); p.move.vel = v3(); }
     }
+    if (input.talk) p.noise = Math.max(p.noise, GAME.voice.noise);      // o caçador bot também escuta quem fala
     if (input.use && !p.move.frozen) this.interact(p);
     if (this.phase !== 'hunt' || this.isTag) return;
     if (p === this.monster) {
       p.grabWish = input.grab ? GAME.hold.buffer : Math.max(0, p.grabWish - dt);
       if (this.hold) this.#stepHold(input, dt);
     } else if (this.hold?.prey === p) this.hold.clicks = Math.min(2, this.hold.clicks + (input.clicks ?? 0));
+  }
+
+  /** O rugido assusta quem está perto: a tela treme e a pessoa fica mais lenta. Parede não segura som. */
+  #roar(p) {
+    const hit = this.phase === 'hunt' ? this.players.filter((x) => !x.isMonster && canMove(x) && dist(x.move.pos, p.move.pos) < GAME.roar.range) : [];
+    for (const x of hit) x.move.scare = GAME.roar.scareTime;
+    this.emit('roar', { by: p.id, pos: copy(p.move.pos), hit: hit.map((x) => x.id) });
   }
 
   // ---------------------------------------------------------------- presa na mão
@@ -292,7 +316,7 @@ export class Match {
   #updateFrozen() {
     for (const p of this.players) {
       if (!p.alive) continue;
-      p.move.frozen = p.isMonster ? this.hold !== null || this.pause > 0 || p.stun > 0 : this.hold?.prey === p || !canMove(p);
+      p.move.frozen = p.isMonster ? this.hold !== null || this.pause > 0 || p.stun > 0 : this.hold?.prey === p || p.ice > 0 || !canMove(p);
     }
   }
 
@@ -351,7 +375,7 @@ export class Match {
         p.tagCooldown = Math.max(0, p.tagCooldown - dt);
         if (p.isBot && p.alive) this.#stepPlayer(p, p.brain.think(p, this, dt), dt);
       }
-      if (this.phase === 'hunt') { if (this.isTag) this.#stepTag(dt); else this.#stepHunt(dt); }
+      if (this.phase === 'hunt') { if (this.isFreeze) this.#stepFreeze(dt); else if (this.isTag) this.#stepTag(dt); else this.#stepHunt(dt); }
       else if (this.phase === 'reveal' && this.time === 0) this.#beginHunt();
       else if (this.phase === 'result' && this.time === 0) {
         if (this.round >= this.rounds) { this.phase = 'end'; this.time = GAME.endTime; this.emit('end'); } else this.#beginVote();
@@ -392,6 +416,29 @@ export class Match {
       this.#updateFrozen();
     }
     if (runners().length < 2 || this.time === 0) this.#endHunt('prey');
+  }
+
+  /** Modo Congela: o toque do pegador faz estátua, e o de quem está livre desfaz. Todos no gelo: os pegadores vencem. */
+  #stepFreeze(dt) {
+    const cfg = GAME.freeze, world = this.map.world, runners = this.players.filter((p) => p.alive && !p.isMonster), free = () => runners.filter((p) => !p.ice);
+    for (const p of runners) { p.shield = Math.max(0, p.shield - dt); if (p.ice) p.ice += dt; }
+    for (const by of this.players.filter((p) => p.alive && p.isMonster)) {
+      const p = findTagged(by, free().filter((x) => x.shield === 0), world)?.prey;
+      if (!p) continue;
+      p.ice = dt; p.brain?.reset();
+      by.tagCooldown = cfg.cooldown; by.catches++; by.score += cfg.pointsFreeze;
+      this.emit('frozen', { by: by.id, target: p.id, pos: copy(p.move.pos) });
+    }
+    for (const by of free()) {
+      const iced = runners.filter((p) => p.ice > cfg.minIce);
+      const p = iced.find((x) => touching(by, x, world, cfg.thawReach)) ?? findTagged(by, iced, world)?.prey;
+      if (!p) continue;
+      p.ice = 0; p.shield = cfg.shield;
+      by.catches++; by.score += cfg.pointsThaw;
+      this.emit('thawed', { by: by.id, target: p.id, pos: copy(p.move.pos) });
+    }
+    this.#updateFrozen();
+    if (!free().length) this.#endHunt('monster'); else if (this.time === 0) this.#endHunt('prey');
   }
 
   #stepHunt(dt) {

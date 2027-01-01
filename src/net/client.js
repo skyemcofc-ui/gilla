@@ -35,19 +35,29 @@ export class NetClient {
     this.stats = { corrections: 0, maxError: 0, lastError: 0, rtt: 0 };
     this.events = [];                      // do servidor; a tela e o som consomem
     this.localEvents = [];                 // da previsão (passos, agarradas): resposta imediata
+    this.signals = [];                     // bilhetes da voz que chegaram; voice.js consome
     this.lan = '';                         // endereço da máquina na rede local, se o servidor atende por ela
     this.onfull = null; this.pingAt = 0; this.heardAt = 0;
   }
 
   send(o) { this.transport.send(JSON.stringify(o)); }
   vote(i) { this.send({ t: 'vote', i }); }
-  /** Só o anfitrião: escolhe o modo na sala ('monster' ou 'tag') e começa. */
+  /** Só o anfitrião: escolhe o modo na sala ('monster', 'tag' ou 'freeze') e começa. */
   setMode(mode) { this.send({ t: 'mode', mode }); }
   start(mode) { this.send({ t: 'start', mode }); }
   /** Só o anfitrião: { map } fixa o mapa (null = votação) e { hunter } quem começa caçando (0 = sorteio). */
   choose(pick) { this.send({ t: 'pick', ...pick }); }
+  /** Voz: 0 fora, 1 só ouvindo, 2 microfone ligado. */
+  setVoice(on) { this.send({ t: 'voice', on }); }
+  /** Bilhete da voz para outro jogador; link é a conexão dele, para não cair em quem entrou no lugar. */
+  signal(to, link, d) { this.send({ t: 'rtc', to, link, d }); }
   get mode() { return this.info?.mode ?? 'monster'; }
-  /** Este jogador é caçador agora: o monstro ou um pegador do modo Tag. */
+  /** Brincadeira de pegar: Tag ou Congela. */
+  get isTag() { return this.mode !== 'monster'; }
+  get isFreeze() { return this.mode === 'freeze'; }
+  /** Modo Congela: este jogador é uma estátua agora. */
+  get isIced() { return !!((this.snaps.at(-1)?.players.get(this.id)?.[1] ?? 0) & 256); }
+  /** Este jogador é caçador agora: o monstro ou um pegador do Tag e do Congela. */
   get isHunter() { return !!((this.snaps.at(-1)?.players.get(this.id)?.[1] ?? 0) & 128); }
   /** Quem a câmera de espectador acompanha. */
   get watchId() { return this.info?.first ?? 0; }
@@ -83,6 +93,7 @@ export class NetClient {
     else if (m.t === 'lan') this.lan = m.url;
     else if (m.t === 'info') this.#applyInfo(m);
     else if (m.t === 'snap') this.#applySnap(m);
+    else if (m.t === 'rtc') { if (this.signals.length < 200) this.signals.push(m); }
     else if (m.t === 'pong') this.stats.rtt = this.clock - m.at;
   }
 
@@ -91,7 +102,7 @@ export class NetClient {
     this.info = m;
     if (!m.map) this.map = null;
     else if (!this.map || old?.map !== m.map || old?.round !== m.round) {
-      this.map = createMap(m.map, { dry: m.mode === 'tag' });
+      this.map = createMap(m.map, { dry: m.mode !== 'monster' });
       this.snaps = []; this.unacked = []; this.smooth = v3();
       this.move = createMoveState(v3());
     }
@@ -230,7 +241,7 @@ export class NetClient {
       const f = jump ? 1 : k, hand = (i) => (Array.isArray(q[i]) ? v3(q[i][0], q[i][1], q[i][2]) : Array.isArray(p[i]) ? q[i] : lerp(p[i], q[i], f));
       players.push({
         id, alive: !!(q[1] & 1), onGround: !!(q[1] & 2), swimming: !!(q[1] & 4), climbing: !!(q[1] & 8),
-        lost: (q[1] >> 4) & 7, hunter: !!(q[1] & 128), heldBy: 0, holding: null,
+        lost: (q[1] >> 4) & 7, hunter: !!(q[1] & 128), ice: !!(q[1] & 256), heldBy: 0, holding: null,
         pos: v3(lerp(p[2], q[2], f), lerp(p[3], q[3], f), lerp(p[4], q[4], f)),
         vel: v3(q[5], q[6], q[7]), yaw: p[8] + wrapAngle(q[8] - p[8]) * f, pitch: lerp(p[9], q[9], f),
         hands: [hand(10), hand(11)],

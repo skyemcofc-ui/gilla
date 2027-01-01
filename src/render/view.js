@@ -3,6 +3,7 @@
 // Preparado para WebXR: a câmera fica dentro de `rig` (que segue os pés do jogador) e o laço usa
 // setAnimationLoop. Falta ligar renderer.xr.enabled e um XRInput que preencha delta/ray por mão.
 import * as THREE from 'three';
+import { GAME } from '../../config/game.js';
 import { MOVEMENT } from '../../config/movement.js';
 import { LOST } from '../movement.js';
 import { COLORS } from '../player.js';
@@ -67,6 +68,7 @@ export class View {
     this.held = 0; this.slump = 0; this.peek = 0; this.heldYaw = 0;    // 0..1: câmera de quem está na mão do monstro, e de quem caiu
     this.fall = null;                 // a cabeça do jogador rolando, antes de assistir pelo monstro
     this.blackout = 0;                // 0..1, o HUD escurece a tela
+    this.quake = 0;                   // 0..1, tremor do rugido
     this.sample = (p, light) => { this.mapView.sample(v3(p.x, p.y + 0.15, p.z), light.value).addScalar(0.035); };
     this.#makeShards();
     addEventListener('resize', () => this.resize());
@@ -92,7 +94,7 @@ export class View {
     if (this.map === map) return;
     this.mapView?.dispose();
     this.map = map;
-    const def = map.dry && map.def.day ? { ...map.def, ...map.def.day } : map.def;      // no Tag, os mapas em malha ficam claros
+    const def = map.dry && map.def.day ? { ...map.def, ...map.def.day } : map.def;      // no Tag e no Congela, os mapas em malha ficam claros
     this.mapView = map.isMesh ? new MeshMapView(map, this.assets, def.light) : new MapView(map, this.assets);
     this.scene.add(this.mapView.group);
     this.air = { ...AIR, ...def.air };
@@ -140,7 +142,7 @@ export class View {
     const world = client.sampleWorld(), info = client.info, me = client.controlling;
     this.#dropMenuActors();
     this.#setGrip(client, world, dt);
-    const seen = new Set(), tag = client.mode === 'tag', beast = info.monster;
+    const seen = new Set(), tag = client.isTag, beast = info.monster, rescuer = client.isFreeze && me && !client.isHunter && !client.isIced;
     this.glow.intensity = 0; this.blackout = 0;
     let watched = null;
     for (const p of world.players) {
@@ -153,6 +155,9 @@ export class View {
       a.actor.setEmber(tag && hunter, dt, !a.alive);
       if (tag && hunter && !mine && a.alive && !a.hunter && client.phase === 'hunt') this.pieces.sparks(neckV.set(p.pos.x, p.pos.y + 0.8, p.pos.z), 44);
       a.hunter = hunter;
+      const ice = mine ? client.isIced : p.ice;
+      if (ice !== a.ice && a.alive && !mine) this.pieces.chips(neckV.set(p.pos.x, p.pos.y + 0.7, p.pos.z), ice ? 26 : 50);
+      a.ice = ice; a.actor.setIce(ice, dt);
       this.#changes(client, a, p, mine ? client.move.lost : p.lost, dt);
       a.actor.group.visible = p.alive || a.dead < REMAINS;
       if (!a.actor.group.visible) continue;
@@ -170,7 +175,7 @@ export class View {
       else a.actor.update(p, dt, this.map.world, null, this.#gripOf(p.id));
       if (!mine && (monster || (tag && hunter))) this.#glowAt(p, tag);
       this.#light(a, mine ? client.move.pos : p.pos, dt);
-      a.actor.setGhost(mine ? 0 : this.#pulse(client));
+      a.actor.setGhost(mine ? 0 : rescuer && ice ? 0.3 + 0.1 * Math.sin(this.t * 3) : this.#pulse(client));      // quem está livre acha as estátuas através das paredes
     }
     if (watched) this.#watch(client, watched, dt);
     for (const [id, a] of this.actors) if (!seen.has(id)) { a.actor.dispose(); this.actors.delete(id); }
@@ -183,7 +188,7 @@ export class View {
     this.ambient.color.setHex(dark ? this.air.sky : 0xff8a72);
   }
 
-  /** Há um brilho só na cena: fica com o monstro ou, no Tag, com o pegador mais perto da câmera. */
+  /** Há um brilho só na cena: fica com o monstro ou, no Tag e no Congela, com o pegador mais perto da câmera. */
   #glowAt(p, tag = false) {
     const eye = this.rig.position, d = Math.hypot(p.pos.x - eye.x, p.pos.y - eye.y, p.pos.z - eye.z);
     if (tag && this.glow.intensity > 0 && d > this.glowNear) return;
@@ -255,6 +260,12 @@ export class View {
       const shake = calm.matches ? 0 : grip ? grip.pull : 0;
       eye.y += LIFT * this.held + Math.sin(this.t * 43) * 0.014 * shake; eye.x += Math.sin(this.t * 37) * 0.012 * shake;
       roll = (Math.sin(this.t * 2.3) * 0.03 + this.peek * 0.1 * shake) * this.held;
+    }
+    this.quake = Math.max(0, this.quake - dt / 1.3);
+    if (this.quake > 0 && !calm.matches) {
+      const q = this.quake * this.quake, t = this.t;
+      eye.x += Math.sin(t * 51) * 0.045 * q; eye.y += Math.sin(t * 67) * 0.055 * q; eye.z += Math.sin(t * 58 + 1) * 0.045 * q;
+      pitch = clamp(pitch + Math.sin(t * 43) * 0.03 * q, -1.5, 1.5); roll += Math.sin(t * 37) * 0.045 * q;
     }
     const hands = m.hands.map((h) => (h.gripping ? h.anchor : h.extend));
     const state = { pos, vel: m.vel, yaw, pitch, onGround: m.onGround, swimming: m.swimming, hands };
@@ -344,7 +355,7 @@ export class View {
     let a = this.actors.get(id);
     if (a?.key !== key) {
       a?.actor.dispose();
-      a = { actor: new Actor(this.assets, look), key, wait: 0, lost: 0, alive: false, dead: Infinity, hunter: false };
+      a = { actor: new Actor(this.assets, look), key, wait: 0, lost: 0, alive: false, dead: Infinity, hunter: false, ice: false };
       this.actors.set(id, a);
       this.scene.add(a.actor.group);
     }
@@ -359,6 +370,13 @@ export class View {
   }
 
   // ---------------------------------------------------------------- efeitos
+
+  /** Alguém rugiu: a pose dele e o tremor de quem está perto. Sem `pos`, foi o próprio jogador. */
+  roar(id, pos = null) {
+    this.actors.get(id)?.actor.roar();
+    const p = this.rig.position, k = pos ? 1 - Math.hypot(pos.x - p.x, pos.y - p.y, pos.z - p.z) / (GAME.roar.range * 1.3) : 0.45;
+    this.quake = Math.max(this.quake, clamp(k * 1.5, 0, 1));
+  }
 
   sonar(pos) { shared.uSonarPos.value.set(pos.x, pos.y + 1, pos.z); shared.uSonarR.value = 0.1; }
   sonarOff() { shared.uSonarR.value = -10; }

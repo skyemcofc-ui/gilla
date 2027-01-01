@@ -16,6 +16,8 @@ export const EFFECTS = {
   unlock: { files: ['assets/audio/effects/unlock_1.mp3', 'assets/audio/effects/unlock_2.mp3'], gain: 0.8, pitch: 0.02, range: 28 },
   pickupGold: { files: ['assets/audio/effects/pickupGold_1.mp3', 'assets/audio/effects/pickupGold_2.mp3', 'assets/audio/effects/pickupGold_3.mp3'], gain: 0.65, pitch: 0.04, range: 18 },
   pickupDiamond: { files: ['assets/audio/effects/pickupDiamond_1.mp3', 'assets/audio/effects/pickupDiamond_2.mp3', 'assets/audio/effects/pickupDiamond_3.mp3'], gain: 0.55, pitch: 0.03, range: 18 },
+  freeze: { files: ['assets/audio/effects/freeze_1.mp3', 'assets/audio/effects/freeze_2.mp3'], gain: 1, pitch: 0.03, range: 40 },
+  thaw: { files: ['assets/audio/effects/thaw_1.mp3', 'assets/audio/effects/thaw_2.mp3'], gain: 1, pitch: 0.04, range: 40 },
   pickupCard: { files: ['assets/audio/effects/pickupCard_1.mp3', 'assets/audio/effects/pickupCard_2.mp3'], gain: 0.65, pitch: 0.04, range: 14 },
   recycled: { files: ['assets/audio/effects/recycled_1.mp3', 'assets/audio/effects/recycled_2.mp3'], gain: 0.9, pitch: 0.02, range: 38 },
   grab: { files: ['assets/audio/effects/grab_1.mp3', 'assets/audio/effects/grab_2.mp3', 'assets/audio/effects/grab_3.mp3'], gain: 1, pitch: 0.03, range: 36 },

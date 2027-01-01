@@ -53,7 +53,7 @@ export function aimedPart(monsterPos, yaw, pitch, preyPos, lost) {
 
 // ---------------------------------------------------------------- golpe
 
-/** Modo Tag: quem alguma mão estendida do pegador alcança neste passo: { prey, hand } ou null. */
+/** Tag e Congela: quem alguma mão estendida do pegador alcança neste passo: { prey, hand } ou null. */
 export function findTagged(monster, players, world) {
   const eye = eyePosition(monster.move);
   // O golpe só alcança até onde a mão já esticou (ou onde ela está agarrada, ao lado da presa).
@@ -71,6 +71,12 @@ export function findTagged(monster, players, world) {
     if ((touching || hit) && d < bd && Math.abs(monster.move.pos.y - p.move.pos.y) < GAME.hold.maxRise && clear(c, d)) { best = p; bd = d; }
   }
   return best && { prey: best, hand };
+}
+
+/** Os corpos se encostam, sem parede no meio? */
+export function touching(a, b, world, reach) {
+  const p = a.move.pos, q = b.move.pos;
+  return distH(p, q) < reach && Math.abs(p.y - q.y) < 1.3 && world.lineOfSight(chest(a), chest(b));
 }
 
 /** Presa que o monstro pode agarrar com F agora: perto, mais ou menos à frente e sem parede no meio. */

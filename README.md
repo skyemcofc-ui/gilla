@@ -25,11 +25,14 @@ Para usar outra porta: `PORT=8080 npm start`.
 | Espaço | pular; segurando até o círculo da mira encher (1 s) e soltando, pula 3,5 vezes mais alto; na água, subir |
 | Botão esquerdo / direito | esticar o braço esquerdo / direito |
 | F | monstro: agarrar quem estiver perto |
+| Q | monstro: rugido |
+| R | monstro: investida |
 | Cliques rápidos | presa na mão do monstro: escapar |
 | Tab | liga e desliga o auto-bhop (segurar espaço repete o pulo, em vez de carregar) |
 | E | pegar item, abrir ou fechar porta, reciclar |
 | 1 a 5 | na votação, escolher o mapa |
 | 1 / 2 / 3 | monstro com a presa na mão: braço esquerdo, braço direito ou cabeça |
+| V | entrar na voz; depois, liga e desliga o microfone |
 | M | som |
 | Esc | solta o mouse; jogando sozinho, também pausa |
 
@@ -51,8 +54,8 @@ Para usar outra porta: `PORT=8080 npm start`.
 
 | | Mapa | Como é |
 | --- | --- | --- |
-| 1 | **Floresta** | árvores para escalar, plataformas, cânion e caverna; noite no modo monstro, dia no Tag |
-| 2 | **Backrooms** | labirinto amarelo, escritório e um salão alagado onde mora o Mako (seco no Tag) |
+| 1 | **Floresta** | árvores para escalar, plataformas, cânion e caverna; noite no modo monstro, dia no Tag e no Congela |
+| 2 | **Backrooms** | labirinto amarelo, escritório e um salão alagado onde mora o Mako (seco no Tag e no Congela) |
 | 3 a 5 | Base Abandonada, Estação Alagada, Ala de Reciclagem | os mapas antigos, com portas, janelas, chave-cartão e plataformas que afundam |
 
 Floresta e Backrooms são os principais: aparecem maiores na votação, e os bots só votam neles. O voto de uma pessoa sempre vence o dos bots.
@@ -61,9 +64,9 @@ Floresta e Backrooms são os principais: aparecem maiores na votação, e os bot
 
 O modo é escolhido no menu ou, na sala, por quem a criou. Cada rodada começa com a votação do mapa.
 
-O dono da sala pode fixar o mapa e quem começa como monstro (no Tag, quem começa pegando). Ele escolhe na sala ou na tela entre as rodadas, e a escolha vale até ele voltar para **Votação** e **Sorteio**. Sozinho com bots, o dono é você.
+O dono da sala pode fixar o mapa e quem começa como monstro (no Tag e no Congela, quem começa pegando). Ele escolhe na sala ou na tela entre as rodadas, e a escolha vale até ele voltar para **Votação** e **Sorteio**. Sozinho com bots, o dono é você.
 
-São 7 rodadas no modo monstro e 5 no Tag.
+São 7 rodadas no modo monstro e 5 no Tag e no Congela.
 
 ### Modo monstro
 
@@ -76,6 +79,9 @@ São 7 rodadas no modo monstro e 5 no Tag.
   - Sem a cabeça, morre, derruba tudo e passa a assistir pela câmera do monstro.
 - A presa escapa clicando muito rápido, com qualquer botão, por 2 a 3 segundos. Não há relógio: sem clicar, ela continua presa. Quem escapa ganha uma pequena vantagem antes de o monstro poder agarrar de novo.
 - Se o monstro soltar o botão, a presa também escapa.
+- O monstro tem dois poderes, e o canto da tela mostra quando cada um volta:
+  - **Rugido (Q):** quem está a até 13 m, mesmo atrás de parede, vê a tela tremer e fica mais lento por 1,5 segundo. Volta em 25 s.
+  - **Investida (R):** um arranco reto de uns 5 m para onde ele olha, do chão ou no ar. Não dá para virar no meio. Volta em 14 s.
 - A cada 45 s o sonar mostra todo mundo através das paredes por alguns segundos.
 - O monstro vence se nenhuma presa puder mais se mexer. Se o tempo acabar antes, as presas vencem.
 
@@ -95,11 +101,28 @@ Só nos três mapas antigos:
 
 Os mesmos mapas, sem itens, sem sonar, sem Mako e com a área inferior dos mapas antigos fechada. Um jogador começa como pegador, e quem a mão dele tocar vira pegador também, depois de um instante parado. A rodada acaba quando sobra um só fugindo, que vence. Se os 2 minutos acabarem antes, vencem todos os que ainda fogem. Cada toque vale 1 ponto, e escapar até o fim vale 3.
 
+### Modo Congela
+
+Como o Tag, sem itens, sem sonar e sem Mako, mas quem é tocado vira estátua de gelo no lugar. Um amigo livre descongela encostando nela, com o corpo ou com a mão, a partir de 3 segundos depois do toque; quem foi salvo passa 1,6 segundo sem poder ser congelado. Quem está livre vê as estátuas através das paredes.
+
+Os pegadores vencem se congelarem todo mundo. Se os 100 segundos acabarem antes, vencem os que fogem. Com 6 pessoas ou mais são dois pegadores. Congelar e salvar valem 1 ponto cada, ficar livre até o fim vale 2, e cada pegador ganha 3 se todos forem congelados.
+
 ## Multijogador
 
 Um jogador clica em **Criar sala** e passa o link ou o código; os outros abrem o link ou digitam o código em **Entrar**. Quem criou a sala escolhe o modo, o mapa e o monstro, e começa a partida. Bots completam até 4 participantes, e cabem até 8 pessoas por sala. Quem sai é substituído por um bot no mesmo lugar. Se recarregar a página e clicar em **Entrar**, volta para o mesmo corpo.
 
 Para jogar em mais de um computador, use `npm run lan` e abra a página pelo endereço da rede local, não por `localhost`.
+
+### Voz por proximidade
+
+Cada pessoa entra na voz se quiser, pelo botão na sala ou com a tecla **V**; o navegador pede o microfone nessa hora. Antes disso ninguém fala, ouve nem se conecta. Sem microfone dá para entrar só para ouvir.
+
+- Na rodada a voz sai de onde a pessoa está: mais alta de perto, abafada atrás de parede e muda além de 26 m. Na sala, na votação e no resultado todos se ouvem.
+- Quem está fora da rodada só é ouvido por quem também está fora.
+- O caçador bot escuta quem fala a até 15 m, também no jogo sozinho.
+- O navegador só libera o microfone em `https` ou em `localhost`. Pelo endereço da rede local (`npm run lan`) dá para ouvir, mas não para falar.
+- A voz vai direto de um computador para o outro, sem passar pelo servidor do jogo. Por isso quem entra nela pode descobrir o endereço IP dos outros que também entraram.
+- Para se acharem, os navegadores perguntam o próprio endereço a um serviço público do Google ou da Cloudflare (STUN). Em redes muito fechadas isso não basta e a voz não conecta; resolver pede um servidor TURN em `voice.iceServers`, em `config/game.js`.
 
 ### Na internet (Render)
 
@@ -112,7 +135,8 @@ O servidor calcula a partida. Cada cliente prevê o próprio corpo com o mesmo c
 | Quero mudar | Arquivo |
 | --- | --- |
 | Corrida, pulo, bhop, braços, escalada, nado | `config/movement.js` |
-| Tempos, pontos, sonar, Mako, bots, Tag, rede | `config/game.js` |
+| Tempos, pontos, sonar, Mako, bots, Tag, Congela, voz, rede | `config/game.js` |
+| Rugido e investida | `roar` em `config/game.js`; velocidade, duração e espera em `config/movement.js` |
 | Tempo de arrancar, força dos cliques, alcance do F | `hold` em `config/game.js` |
 | Luz, neblina e lanterna de Floresta e Backrooms | `src/mapdata.js` |
 | Plantas dos mapas antigos (texto, um caractere por célula) | `src/mapdata.js` |
@@ -139,6 +163,7 @@ src/monster.js         golpe, partes do corpo, sorteio, sonar e Mako
 src/player.js vec.js   participante; vetores e sorteio com semente
 src/net/               protocolo, sala, cliente e transporte
 src/render/ hud.js     cena 3D; tudo que é HTML na tela
+src/voice.js           microfone e conexões da voz
 src/audio.js sounds/   som e tabelas de efeitos e ambiente
 assets/                modelos, mapas, áudio e ícone
 tools/                 scripts que geram os assets (tools/maps: os dois mapas em malha)
@@ -179,6 +204,7 @@ Falta ligar `renderer.xr.enabled` e escrever um leitor de controles com o mesmo 
 
 - WebXR de verdade: nada foi testado em um headset.
 - Compensação de latência: o servidor julga o golpe pelas posições dele, e você vê os outros com 0,1 s de atraso ou mais. Com ping alto, um golpe que pareceu certo pode errar.
+- Voz testada só entre duas abas do mesmo computador, com som gerado no lugar do microfone.
 - Contas e lista de salas públicas: só se entra com o link ou o código.
 - Portas, janelas, chave-cartão e plataformas em Floresta e Backrooms, e Mako na Floresta.
 - O Mako ignora o monstro, que pode nadar à vontade.

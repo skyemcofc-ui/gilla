@@ -2,6 +2,7 @@
 import { View } from './render/view.js';
 import { Hud } from './hud.js';
 import { Sound } from './audio.js';
+import { VoiceChat } from './voice.js';
 import { KeyboardMouseInput } from './input.js';
 import { NetClient } from './net/client.js';
 import { connectRoom, openSolo } from './net/transport.js';
@@ -14,6 +15,7 @@ const canvas = $('view');
 const view = new View(canvas);
 const input = new KeyboardMouseInput(canvas);
 const sound = new Sound();
+const voice = new VoiceChat(sound);
 const hud = new Hud({ onVote: vote, onPick: (pick) => client?.choose(pick) });
 
 let client = null, transport = null, solo = false, now = 0, spawnKey = '';
@@ -34,7 +36,7 @@ function myName() {
   return cleanName($('name').value);
 }
 
-// Modo de jogo: 'monster' ou 'tag'. No menu vale para o solo e para a sala criada; na sala, o anfitrião troca.
+// Modo de jogo: 'monster', 'tag' ou 'freeze'. No menu vale para o solo e para a sala criada; na sala, o anfitrião troca.
 const radios = (name) => [...document.querySelectorAll(`input[name="${name}"]`)];
 for (const r of radios('mode')) r.checked = r.value === (load('modo') ?? 'monster');
 const menuMode = () => radios('mode').find((r) => r.checked)?.value ?? 'monster';
@@ -60,6 +62,7 @@ function begin(t, isSolo) {
   old?.close();
   client = new NetClient(t);
   client.look = input;
+  voice.attach(client, isSolo);
   client.onfull = (why) => { showRoom(''); quit(why === 'server' ? 'O servidor já tem salas demais abertas. Tente daqui a pouco.' : 'Esta sala já tem 8 jogadores.'); };
   t.onclose = () => { if (transport === t) quit(`A conexão com a sala caiu. ${BACK}`); };
   t.flush();
@@ -72,6 +75,7 @@ function quit(message = '') {
   const t = transport;
   if (client && !solo) { $('code').value = client.room || $('code').value; if (!message) showRoom(''); }
   client = null; transport = null; spawnKey = ''; resume = false;
+  voice.leave();
   t?.close();
   input.release();
   $('menu').hidden = false; $('lobby').hidden = true; $('pause').hidden = true;
@@ -122,6 +126,11 @@ input.gripping = () => !!client?.controlling && client.move.hands.some((h) => h.
 input.onkey = (code) => {
   if (code === 'KeyM') hud.feed(sound.toggle() ? 'Som desligado' : 'Som ligado');
 };
+voice.onproblem = (text) => { hud.feed(text); $('voice-note').textContent = text; };
+$('lobby-voice').addEventListener('click', () => voice.toggle());
+addEventListener('keydown', (e) => {
+  if (e.code === 'KeyV' && client && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && !(e.target instanceof HTMLInputElement && e.target.type === 'text')) voice.toggle();
+});
 addEventListener('keydown', (e) => {
   const i = Number(/^(?:Digit|Numpad)([1-9])$/.exec(e.code)?.[1] ?? 0) - 1;
   if (i >= 0 && i < MAPS.length && client?.phase === 'vote' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) vote(i);
@@ -133,7 +142,7 @@ function vote(i) {
   if (!input.engaged) input.engage();      // aproveita o gesto para capturar o mouse
 }
 
-const LOCAL = new Set(['jump', 'land', 'grip', 'glass']);
+const LOCAL = new Set(['jump', 'land', 'grip', 'glass', 'roar', 'dash']);
 const BEFORE_MAP = new Set(['vote', 'voted']);           // a primeira votação acontece antes de haver mapa
 
 function handleEvents() {
@@ -141,6 +150,7 @@ function handleEvents() {
     if (!LOCAL.has(e.type) || (e.type === 'land' && e.speed < 2)) continue;
     sound.play(e.type, { ...e, by: client.id }, true);
     if (e.type === 'glass') view.breakGlass(e.window);
+    if (e.type === 'roar') view.roar(client.id);
   }
   for (const e of client.events.splice(0)) {
     hud.event(e, client, now);
@@ -149,6 +159,7 @@ function handleEvents() {
     sound.play(e.type, e, e.by === client.id);
     if (e.type === 'glass') view.breakGlass(e.window);
     if (e.type === 'sonar') view.sonar(e.pos);
+    if (e.type === 'roar') view.roar(e.by, e.pos);
   }
 }
 
@@ -230,6 +241,8 @@ function frame(dt) {
     }
     if (client && !solo && client.silence > 8) quit(`O servidor parou de responder. ${BACK}`);
   }
+  voice.update(dt);
+  input.talking = voice.talking;
   mouseForPhase();
   if (client) {
     faceSpawn();
@@ -240,6 +253,7 @@ function frame(dt) {
   panels();
   view.render(client, dt);
   hud.update(client, input, view, now);
+  hud.voice(client, voice, sound.talkers, solo);
 }
 
 await view.init();
@@ -255,4 +269,4 @@ view.renderer.setAnimationLoop((t) => {
 });
 
 // ?debug expõe o estado para inspeção no console; nada no jogo depende disso.
-if (new URLSearchParams(location.search).has('debug')) window.gilla = { get client() { return client; }, get transport() { return transport; }, view, input, frame };
+if (new URLSearchParams(location.search).has('debug')) window.gilla = { get client() { return client; }, get transport() { return transport; }, view, input, voice, sound, frame };

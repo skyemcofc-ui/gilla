@@ -7,6 +7,8 @@
 // Os arquivos vêm de sounds/effects.js e sounds/ambience.js. Faltando um nome ou arquivo, só não toca.
 import { EFFECTS } from './sounds/effects.js';
 import { AMBIENCE, IMPULSES } from './sounds/ambience.js';
+import { GAME } from '../config/game.js';
+import { levelOf } from './voice.js';
 import { clamp, dist, distH } from './vec.js';
 
 const ROOT = new URL('../', import.meta.url);
@@ -33,6 +35,7 @@ export class Sound {
     this.bank = new Map();        // nome -> { def, buffers, last }
     this.queue = []; this.loading = 0;
     this.voices = []; this.layers = new Map(); this.turn = 0;
+    this.people = new Map();      // id -> voz de um jogador (microfone dele)
     this.scene = null; this.live = false; this.wet = false;
     this.ear = { x: 0, y: 0, z: 0 };
     this.walkers = new Map();     // passos e água de cada jogador
@@ -99,6 +102,7 @@ export class Sound {
     this.bus = {
       effects: this.#gain(0.9, this.water), creatures: this.#gain(1, this.water), ambience: this.#gain(0.8, this.water),
       music: this.#gain(0.8, this.world), direct: this.#gain(1, this.world), ui: this.#gain(0.8, glue),
+      people: this.#gain(1, this.water), talk: this.#gain(0.9, glue),      // voz de gente: na rodada, no mundo; fora dela, direto
     };
 
     this.reverb = this.#gain(1);
@@ -305,10 +309,14 @@ export class Sound {
       case 'drop': this.#endPull(); this.#shot('drop', at); this.#shot('growl', at, { gain: 0.8, delay: 0.3, rate: 1.08 }); break;
       case 'caught': this.#caught(e, at); break;
       case 'tagged': this.#shot('tagged', at); this.#shot('grab', at, { gain: 0.35 }); if (e.target === self) this.#shot('omen', null, { gain: 0.5, rate: 1.15 }); break;
+      case 'frozen': this.#shot('freeze', at); if (e.target === self) this.#shot('omen', null, { gain: 0.35, rate: 1.3 }); break;
+      case 'thawed': this.#shot('thaw', at); break;
       case 'sonar': this.#shot('sonar'); break;
       case 'mako': this.#shot('makoWake', null, { gain: mine ? 1 : this.ear.y < -2 ? 0.5 : 0.15 }); break;
       case 'reveal': this.omenAt = this.now; break;                    // chega antes da primeira cena: toca em update()
       case 'hunt': this.#shot('hunt'); this.#roar(0.9); break;
+      case 'roar': this.#shot('roar', at, { gain: mine ? 0.75 : 1 }); this.roarAt = this.now + 12; this.growlAt = this.now + 9; break;
+      case 'dash': this.#shot('swing', at, { gain: 1.4, rate: 0.8, range: 26 }); this.#shot('growl', at, { gain: mine ? 0.5 : 1, rate: 1.25 }); this.growlAt = this.now + 6; break;
       case 'result': this.#shot(this.#won(e.winner) ? 'roundWin' : 'roundLose'); break;
       case 'vote': this.#shot('vote'); break;
       case 'voted': this.#shot('uiClick'); break;
@@ -321,8 +329,8 @@ export class Sound {
   #player(id) { return this.scene?.players.find((p) => p.id === id); }
 
   #won(winner) {
-    const me = this.#player(this.scene?.selfId);
-    return winner === 'monster' ? !!this.scene?.isMonster : !(this.scene?.isMonster || me?.hunter);
+    const hunter = !!(this.scene?.isMonster || this.#player(this.scene?.selfId)?.hunter);
+    return (winner === 'monster') === hunter;
   }
 
   #land(e, at) {
@@ -377,7 +385,7 @@ export class Sound {
     this.rays = RAYS_PER_FRAME;
     this.#setLive(!!scene);
     this.scene = scene;
-    if (!scene) { this.#silence(); return; }
+    if (!scene) { this.#silence(); this.#speech(dt); return; }
     if (scene.map !== this.map) { this.map = scene.map; this.#resetRound(); }
     if (this.omenAt !== null) { if (this.now - this.omenAt < 3) this.#shot('omen'); this.omenAt = null; }
     this.#listen(scene);
@@ -390,6 +398,54 @@ export class Sound {
     this.#hold(scene);
     this.#scatter(scene);
     this.#follow();
+    this.#speech(dt);
+  }
+
+  // ---------------------------------------------------------------- voz dos jogadores
+
+  addVoice(id, stream) {
+    this.dropVoice(id);
+    if (!this.ctx) return;
+    // O Chrome só entrega o som da rede ao WebAudio se um elemento também estiver tocando; por isso o mudo.
+    const tag = new Audio();
+    tag.srcObject = stream; tag.muted = true; tag.play().catch(() => {});
+    const v = this.#chain('people', this.bus.people, { x: 0, y: -99, z: 0 }, GAME.voice.range, {});
+    Object.assign(v, { tag, level: 0, quiet: 9, loud: 0, flat: this.#gain(0, this.bus.talk), plain: false });
+    try {
+      v.src = this.ctx.createMediaStreamSource(stream);
+      v.meter = this.ctx.createAnalyser(); v.meter.fftSize = 1024; v.buffer = new Float32Array(1024);
+      for (const n of [v.head, v.flat, v.meter]) v.src.connect(n);
+    } catch { v.plain = true; tag.muted = false; }          // navegador que não deixa misturar: toca pelo elemento, só com o volume
+    this.people.set(id, v);
+  }
+
+  dropVoice(id) {
+    const v = this.people.get(id);
+    if (!v) return;
+    this.people.delete(id);
+    v.tag.pause(); v.tag.srcObject = null;
+    for (const n of [...v.nodes, v.flat, v.src, v.meter]) n?.disconnect();
+  }
+
+  /** Quem está falando e dá para ouvir daqui. */
+  get talkers() { return [...this.people].filter(([, v]) => v.quiet < 0.3 && v.loud > 0.02).map(([id]) => id); }
+
+  /**
+   * Na rodada a voz sai de onde a pessoa está. Quem morreu só é ouvido por quem também morreu, para não entregar
+   * ninguém; na sala, na votação e no resultado todos se ouvem.
+   */
+  #speech(dt) {
+    const { scene } = this, t = this.ctx.currentTime;
+    this.rays = this.people.size;
+    for (const [id, v] of this.people) {
+      const p = scene?.players.find((x) => x.id === id), round = !!scene && scene.phase !== 'result';
+      const near = round && !!p?.alive, flat = !round || (!p?.alive && !scene.controlling);
+      if (near) { v.pos.x = p.pos.x; v.pos.y = p.pos.y; v.pos.z = p.pos.z; v.level = 1.9; this.#place(v); } else v.head.gain.setTargetAtTime(0, t, 0.05);
+      v.flat.gain.setTargetAtTime(flat ? 1 : 0, t, 0.08);
+      v.loud = flat ? 1 : near ? v.near : 0;
+      if (v.plain) { v.tag.volume = clamp(v.loud * 1.3, 0, 1) * (this.muted ? 0 : 1); v.quiet = 9; continue; }
+      v.quiet = levelOf(v.meter, v.buffer) > 0.008 ? 0 : v.quiet + dt;
+    }
   }
 
   /** Mundo ligado ou desligado (menu e pausa). */
@@ -468,7 +524,7 @@ export class Sound {
     this.#layer('chase', high, { tau: high > (this.layers.get('chase')?.target ?? 0) ? 0.5 : 2.2, sync: 'tension' });
   }
 
-  /** Voz do monstro: respiração presa ao corpo, rosnado de tempos em tempos e rugido ao dar de cara. */
+  /** Voz do monstro: respiração presa ao corpo e rosnados, também ao dar de cara. O rugido é só do poder e do começo da caçada. */
   #creatures(scene) {
     const m = this.#monster(), self = m && m.id === scene.selfId, on = m && scene.phase !== 'result';
     if (!m || self) { if (this.layers.has('monsterBreath')) this.#layer('monsterBreath', 0, { pos: this.layers.get('monsterBreath').pos, tau: 0.3 }); }
@@ -477,7 +533,7 @@ export class Sound {
     for (const v of this.voices) if (v.pos && (v.name === 'growl' || v.name === 'roar')) { v.pos.x = m.pos.x; v.pos.y = m.pos.y; v.pos.z = m.pos.z; }   // a voz anda com ele
     if (scene.phase !== 'hunt') return;
     const d = this.#distance(m.pos), sees = breath && breath.blocked === false && scene.controlling;
-    if (sees && d < 11 && this.now > this.roarAt) this.#roar();
+    if (sees && d < 11 && this.now > this.roarAt) { this.roarAt = this.now + 26; this.growlAt = this.now + 9; this.#shot('growl', m.pos, { gain: 1.2, rate: 0.9 }); }
     else if (this.now > this.growlAt && d < 30) { this.growlAt = this.now + between(8, 17) * (0.6 + d / 40); this.#shot('growl', m.pos, { gain: between(0.65, 1) }); }
   }
 

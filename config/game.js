@@ -41,6 +41,11 @@ export const GAME = {
     escapePause: 1.4,       // a presa escapou: s de vantagem
   },
 
+  roar: {                   // rugido do monstro
+    range: 13,              // m: quem está nesta distância se assusta, mesmo atrás de parede
+    scareTime: 1.49,        // s mais lento
+  },
+
   tag: {                    // modo Tag: quem é pego vira pegador; vence quem sobrar por último
     rounds: 5,
     revealTime: 5,          // vantagem para fugir do primeiro pegador
@@ -50,6 +55,22 @@ export const GAME = {
     cooldown: 0.5,          // s entre dois toques do mesmo pegador
     pointsTag: 1,
     pointsLast: 3,          // para quem escapa até o fim
+  },
+
+  freeze: {                 // modo Congela: quem é pego vira estátua, e os amigos descongelam encostando
+    rounds: 5,
+    revealTime: 5,
+    huntTime: 100,
+    speedMult: 1.05,        // só um contra três, e o gelo derrete: precisa alcançar
+    twoHuntersAt: 6,        // com esta quantidade de gente são dois pegadores
+    cooldown: 0.5,          // s entre dois toques do mesmo pegador
+    minIce: 3,              // s no gelo antes de poder ser salvo: dois colados não se protegem para sempre
+    shield: 1.6,            // s sem poder ser congelado de novo depois de salvo
+    thawReach: 1.05,        // m entre os corpos que já contam como encostar; a mão esticada também vale
+    pointsFreeze: 1,
+    pointsThaw: 1,
+    pointsFree: 2,          // livre até o fim
+    pointsAll: 3,           // pegador que congelou todos
   },
 
   botFearRadius: 13,        // presa foge a esta distância mesmo sem ver o monstro
@@ -71,6 +92,15 @@ export const GAME = {
     maxRound: 7,
     catchDistance: 1.0,
     loseInterest: 4,        // desiste depois deste tempo com o alvo fora d'água
+  },
+
+  voice: {                  // voz por proximidade
+    range: 26,              // m: mais longe que isto não se ouve
+    noise: 15,              // m: a esta distância um caçador bot escuta quem está falando
+    threshold: 0.015,       // volume do microfone (0 a 1) que já conta como fala
+    // Serviços públicos que só dizem a cada navegador qual é o endereço dele na internet; a voz não passa por eles.
+    // Redes muito fechadas precisariam também de um servidor TURN aqui.
+    iceServers: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }],
   },
 
   net: {

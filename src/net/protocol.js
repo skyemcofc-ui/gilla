@@ -9,7 +9,7 @@ const num = (x, a, b) => (Number.isFinite(x) ? clamp(x, a, b) : 0);
 
 // ---------------------------------------------------------------- comandos (cliente -> servidor)
 // [seq, frente, lado, yaw, pitch, bits, dragX, dragY, xr?]   bits: ver FLAGS
-const FLAGS = { jumpPressed: 1, jumpHeld: 2, autoBhop: 4, use: 8, left: 16, right: 32, grab: 256 };
+const FLAGS = { jumpPressed: 1, jumpHeld: 2, autoBhop: 4, use: 8, left: 16, right: 32, grab: 256, roar: 2048, dash: 4096, talk: 8192 };
 const PART_SHIFT = 6, CLICK_SHIFT = 9;          // 2 bits cada: parte escolhida e cliques desde o último comando
 
 /**
@@ -25,6 +25,9 @@ export function packInput(seq, i) {
   if (i.hands[0].held) bits |= FLAGS.left;
   if (i.hands[1].held) bits |= FLAGS.right;
   if (i.grab) bits |= FLAGS.grab;
+  if (i.roar) bits |= FLAGS.roar;
+  if (i.dash) bits |= FLAGS.dash;
+  if (i.talk) bits |= FLAGS.talk;
   bits |= ((i.part ?? 0) & 3) << PART_SHIFT;            // monstro: parte escolhida por tecla
   bits |= Math.min(3, i.clicks ?? 0) << CLICK_SHIFT;     // presa se debatendo
   const m = [seq, r4(i.forward), r4(i.strafe), r4(i.yaw), r4(i.pitch), bits, r4(i.hands[0].dragX || 0), r4(i.hands[0].dragY || 0)];
@@ -60,6 +63,7 @@ export function unpackInput(m) {
     yaw: num(m[3], -10, 10), pitch: num(m[4], -1.56, 1.56),
     jumpPressed: !!(bits & FLAGS.jumpPressed), jumpHeld: !!(bits & FLAGS.jumpHeld),
     autoBhop: !!(bits & FLAGS.autoBhop), use: !!(bits & FLAGS.use), grab: !!(bits & FLAGS.grab),
+    roar: !!(bits & FLAGS.roar), dash: !!(bits & FLAGS.dash), talk: !!(bits & FLAGS.talk),
     part: (bits >> PART_SHIFT) & 3, clicks: (bits >> CLICK_SHIFT) & 3, hands,
   };
 }
@@ -77,6 +81,15 @@ export function rayNearBody(input, s) {
 export const cleanName = (s) => [...String(s ?? '').replace(/[\p{C}<>]/gu, '').trim()].slice(0, 14).join('').trim() || 'Jogador';
 export const cleanKey = (s) => (/^[\w-]{8,40}$/.test(s ?? '') ? s : '');
 export const cleanRoom = (s) => String(s ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+
+/** Bilhete de apresentação da voz (WebRTC), que o servidor repassa sem entender. Refeito campo a campo; null se não servir. */
+export function cleanSignal(d) {
+  const text = (x, max) => typeof x === 'string' && x.length <= max;
+  if (!d || typeof d !== 'object') return null;
+  if ((d.k === 'offer' || d.k === 'answer') && text(d.sdp, 12000)) return { k: d.k, sdp: d.sdp };
+  if (d.k !== 'ice' || !text(d.candidate, 1000)) return null;
+  return { k: 'ice', candidate: d.candidate, mid: text(d.mid, 32) ? d.mid : null, line: Number.isInteger(d.line) ? d.line : null };
+}
 
 // ---------------------------------------------------------------- estado de movimento completo
 // Enviado só ao dono do corpo, para ele refazer a previsão a partir do que o servidor calculou.
@@ -130,7 +143,7 @@ const r3 = (x) => Math.round(x * 1e3) / 1e3;
 export function packPlayer(p) {
   const s = p.move;
   return [
-    p.id, (p.alive ? 1 : 0) | (s.onGround ? 2 : 0) | (s.swimming ? 4 : 0) | (s.climbing ? 8 : 0) | (s.lost << 4) | (p.isMonster ? 128 : 0),
+    p.id, (p.alive ? 1 : 0) | (s.onGround ? 2 : 0) | (s.swimming ? 4 : 0) | (s.climbing ? 8 : 0) | (s.lost << 4) | (p.isMonster ? 128 : 0) | (p.ice ? 256 : 0),
     r3(s.pos.x), r3(s.pos.y), r3(s.pos.z), r3(s.vel.x), r3(s.vel.y), r3(s.vel.z), r3(s.yaw), r3(s.pitch),
     ...s.hands.map((h) => (h.gripping ? [r3(h.anchor.x), r3(h.anchor.y), r3(h.anchor.z)] : r3(h.extend))),
   ];

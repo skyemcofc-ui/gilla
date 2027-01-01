@@ -50,6 +50,17 @@ export class Actor {
     this.lost = 0; this.stumps = [null, null, null];
     this.sway = 0; this.held = 0; this.limp = 0; this.limpYaw = null;   // 0..1: pendurado na mão, caído no chão
     this.firstPerson = false;
+    this.iced = false; this.iceAt = null;
+    this.howl = 0;                                    // 1..0: rugindo, peito aberto e cabeça para cima
+  }
+
+  roar() { this.howl = 1; }
+
+  /** Modo Congela: gelo por cima do pelo, rápido para entrar e mais devagar para sair; a pose para no instante do toque. */
+  setIce(on, dt) {
+    const e = this.light.ice;
+    e.value = on ? Math.min(1, e.value + dt * 6) : Math.max(0, e.value - dt * 0.9);
+    this.iced = on;
   }
 
   /** Cabeça com chapéu; também usada quando ela é arrancada. */
@@ -128,7 +139,7 @@ export class Actor {
     if (!bits) { this.limp = this.held = 0; this.limpYaw = null; }
   }
 
-  /** Pegador do modo Tag: o pelo vira brasa, em uma onda rápida; instant para quem já chega pegador. */
+  /** Pegador do Tag e do Congela: o pelo vira brasa, em uma onda rápida; instant para quem já chega pegador. */
   setEmber(on, dt, instant = false) {
     const e = this.light.ember, to = on ? 1 : 0;
     if (e.value === to) return;
@@ -153,10 +164,18 @@ export class Actor {
    * este personagem segura ou está preso; `dead` é o corpo que ficou sem cabeça.
    */
   update(s, dt, world, eye = null, grip = null, dead = false) {
+    if (this.iced && this.moving) {                        // estátua: o boneco inteiro anda junto se ela cair, sem mudar de pose
+      const o = this.iceAt ??= { x: s.pos.x, y: s.pos.y, z: s.pos.z };
+      this.group.position.set(s.pos.x - o.x, s.pos.y - o.y, s.pos.z - o.z);
+      return;
+    }
+    if (this.iceAt) { this.iceAt = null; this.group.position.set(0, 0, 0); for (const a of this.arms) a.ready = false; }
     const monster = this.look.kind === 'monstro';
     const prey = grip !== null && !monster, holding = grip !== null && monster;
     this.time += dt;
     this.held = ease(this.held, prey ? 1 : 0, dt, 12);
+    this.howl = Math.max(0, this.howl - dt / 1.2);
+    const howl = Math.min(1, this.howl * 1.7, (1 - this.howl) * 9);
     const fallen = dead || ((this.lost & TWO_ARMS) === TWO_ARMS && !prey);
     if (fallen && this.limpYaw === null) this.limpYaw = this.#fallYaw(s, world);
     this.limp = fallen ? Math.min(1, this.limp + dt * 2.6) : 0;
@@ -174,6 +193,7 @@ export class Actor {
 
     // Corpo: inclinado para a frente, apoiado nos punhos; pendurado, na vertical; caído, de costas no chão.
     let lean = s.swimming ? 0.7 : 0.16 + run * 0.32;
+    lean += (-0.3 - lean) * howl;
     lean += (-0.07 - lean) * held;
     lean += (-1.32 - lean) * fall;
     const lift = hop + LIFT * held + fall * 0.16, yaw = fallen ? this.limpYaw : s.yaw, slide = fall * 0.42;
@@ -183,7 +203,7 @@ export class Actor {
 
     // Cabeça: segue o olhar; no corpo caído, só até onde o pescoço deixa.
     this.head.position.set(0, NECK, 0).applyEuler(this.torso.rotation); this.head.position.z += 0.03 * (1 - fall);
-    const pitch = Math.max(-0.8, Math.min(0.8, s.pitch));
+    const pitch = Math.max(-0.8, Math.min(0.8, s.pitch)) * (1 - howl) + (0.5 + Math.sin(this.time * 55) * 0.05) * howl;
     if (fall > 0) {
       const d = s.yaw - yaw, turn = Math.max(-1.1, Math.min(1.1, Math.atan2(Math.sin(d), Math.cos(d))));
       lying.setFromEuler(this.torso.rotation);
@@ -252,6 +272,10 @@ export class Actor {
         back.set(0, 1, 0);
         if (Math.abs(fingers.y) > 0.9) back.set(-f.x, 0, -f.z);
         rate = 34;
+      } else if (howl > 0.15) {                            // rugindo: braços abertos
+        this.normals[i] = null;
+        wrist.copy(shoulder).addScaledVector(eye ? fingers : f, eye ? 0.5 : 0.2); side(eye ? 0.28 : 0.55); wrist.y += Math.sin(this.time * 55 + i) * 0.015;
+        fingers.set(f.x * 0.5 + r.x * k * 0.5, 0.6, f.z * 0.5 + r.z * k * 0.5).normalize(); back.set(-f.x, 0, -f.z);
       } else {
         this.normals[i] = null;
         const step = this.phase + (i ? Math.PI : 0), g = Math.sin(step);

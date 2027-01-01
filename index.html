@@ -27,8 +27,13 @@
   <div id="prompt"></div>
   <div id="alert" role="status"></div>
   <ol id="feed"></ol>
+  <p id="mic"><kbd>V</kbd><span id="mic-text"></span></p>
   <section id="speed"><span id="speed-num">0,0</span> m/s<span id="bhop"></span><span id="speed-bar"><i></i></span></section>
   <section id="bag"></section>
+  <section id="powers" aria-label="Poderes do monstro" hidden>
+    <div id="power-roar"><kbd>Q</kbd><span>Rugido</span><em></em><i></i></div>
+    <div id="power-dash"><kbd>R</kbd><span>Investida</span><em></em><i></i></div>
+  </section>
   <p id="wound" hidden></p>
   <section id="hold" hidden>
     <header><strong id="hold-title"></strong><span id="hold-left"></span></header>
@@ -60,10 +65,12 @@
   <p id="room-link"></p>
   <button id="copy" type="button">Copiar link</button>
   <ul id="room-list"></ul>
+  <div id="lobby-talk"><button id="lobby-voice" type="button">Entrar na voz</button><p id="voice-note"></p></div>
   <fieldset class="modes" id="lobby-modes">
     <legend>Modo de jogo</legend>
     <label><input type="radio" name="lobby-mode" value="monster" checked disabled><span><strong>Monstro</strong> Um caça e arranca partes; os outros reciclam ouro.</span></label>
     <label><input type="radio" name="lobby-mode" value="tag" disabled><span><strong>Tag (pega-pega)</strong> Quem é tocado vira pegador; vence quem sobrar.</span></label>
+    <label><input type="radio" name="lobby-mode" value="freeze" disabled><span><strong>Congela</strong> Quem é pego vira estátua de gelo; os amigos descongelam encostando.</span></label>
   </fieldset>
   <div id="lobby-picks" class="picks"></div>
   <div class="row"><button id="begin" type="button" class="main">Começar partida</button><button id="lobby-leave" type="button">Sair</button></div>
@@ -78,6 +85,7 @@
       <legend>Modo de jogo</legend>
       <label><input type="radio" name="mode" value="monster" checked><span><strong>Monstro</strong> Um caça e arranca partes; os outros reciclam ouro.</span></label>
       <label><input type="radio" name="mode" value="tag"><span><strong>Tag (pega-pega)</strong> Quem é tocado vira pegador; vence quem sobrar.</span></label>
+      <label><input type="radio" name="mode" value="freeze"><span><strong>Congela</strong> Quem é pego vira estátua de gelo; os amigos descongelam encostando.</span></label>
     </fieldset>
     <label class="name">Seu nome <input id="name" maxlength="14" autocomplete="off" spellcheck="false"></label>
     <button id="solo" type="button" class="main">Jogar sozinho com 3 bots</button>
@@ -92,9 +100,11 @@
       <div><dt>Botão esq. e dir.</dt><dd>cada um estica um braço; a mão agarra e puxa você. Alterne os dois (ou segure ambos) para correr e escalar</dd></div>
       <div><dt>Os dois, olhando para cima</dt><dd>escalar</dd></div>
       <div><dt>F</dt><dd>monstro: agarrar quem estiver perto. Depois segure um botão do mouse para não soltar, e puxe com o outro (ou 1, 2, 3)</dd></div>
+      <div><dt>Q e R</dt><dd>monstro: rugido, que assusta e deixa mais lento quem está perto; investida, um arranco reto para onde você olha</dd></div>
       <div><dt>Cliques rápidos</dt><dd>preso na mão do monstro: escapar</dd></div>
       <div><dt>E</dt><dd>pegar, abrir, reciclar</dd></div>
       <div><dt>Tab</dt><dd>auto-bhop</dd></div>
+      <div><dt>V</dt><dd>entrar na voz; depois, liga e desliga o microfone. Os outros ouvem você de perto, e o monstro também</dd></div>
       <div><dt>M</dt><dd>som</dd></div>
     </dl>
   </div>

@@ -79,6 +79,16 @@ export const MOVEMENT = {
   swimUpSpeed: 2.6,
   waterExitJump: 5.4,
 
+  // --- poderes do monstro (tempos no meio de um passo de 1/60 s, para a rede não arredondar diferente) ---
+  dashSpeed: 12,            // investida: reta, na direção em que se olhava ao apertar
+  dashTime: 0.44,           // s: uns 5 m
+  dashLift: 1.2,            // sai do chão um pouco, para não enroscar em degrau
+  dashExit: 7,              // velocidade que sobra no fim
+  dashCooldown: 13.99,
+  roarCooldown: 24.99,
+  scareSpeed: 0.7,          // quem ouviu o rugido de perto anda a esta fração da velocidade
+  scareDrag: 7,             // e perde depressa o que tinha acima disso
+
   // --- modo monstro ---
-  monsterSpeedMult: 1.05,   // só a velocidade de corrida; bots x bots fica perto de 50% (±0,01 muda uns 9 pontos)
+  monsterSpeedMult: 1,      // só a velocidade de corrida: igual à das presas, e a diferença são os poderes. Bots x bots fica perto de 50%
 };

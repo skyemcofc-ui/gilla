@@ -34,6 +34,7 @@ function drawPlan(m) {
 export class Hud {
   constructor({ onVote, onPick }) {
     this.onVote = onVote; this.onPick = onPick;
+    this.talkers = new Set();
     this.last = {}; this.alertUntil = this.alertAt = 0;
     this.#buildVote();
     this.parts = [1, 2, 3].map((i) => {
@@ -66,7 +67,7 @@ export class Hud {
     if (client.phase === 'result' || client.phase === 'end') this.#result(client);
     if (!playing) return;
 
-    const { info, phase } = client, hunt = phase === 'hunt', tag = client.mode === 'tag';
+    const { info, phase } = client, hunt = phase === 'hunt', tag = client.isTag;
     const watched = info.roster.find((p) => p.id === client.watchId)?.name ?? '';
     this.#text('time', clock(client.time));
     this.#set('low', hunt && client.time < 20, (v) => $('time').classList.toggle('low', v));
@@ -86,6 +87,7 @@ export class Hud {
     this.#score(client);
     this.#hands(client, now);
     this.#bag(client);
+    this.#powers(client);
     this.#hold(client);
 
     const speed = Math.hypot(client.move.vel.x, client.move.vel.z);
@@ -104,6 +106,7 @@ export class Hud {
 
     const g = $('grime').classList;
     g.toggle('monster', !tag && (client.isMonster || (!client.controlling && !view.fall)));
+    g.toggle('ice', client.controlling && client.isIced);
     g.toggle('sonar', live); g.toggle('water', view.underwater);
     if (now > this.alertUntil) this.#set('alerton', false, () => $('alert').classList.remove('on'));
   }
@@ -118,26 +121,27 @@ export class Hud {
   }
 
   #whoTag(client) {
-    const self = client.isHunter, left = [...(client.snaps.at(-1)?.players.values() ?? [])].filter((p) => p[1] & 1 && !(p[1] & 128)).length;
-    const watching = !client.controlling;
-    this.#set('who', `tag|${self}|${left}|${watching}|${client.phase}`, () => {
+    const self = client.isHunter, runners = [...(client.snaps.at(-1)?.players.values() ?? [])].filter((p) => p[1] & 1 && !(p[1] & 128));
+    const iced = runners.filter((p) => p[1] & 256).length, left = runners.length - iced, watching = !client.controlling, freeze = client.isFreeze, stuck = client.isIced;
+    this.#set('who', `${client.mode}|${self}|${left}|${iced}|${stuck}|${watching}|${client.phase}`, () => {
+      const count = freeze ? `Livres: ${left}. Congelados: ${iced}.` : left === 1 ? 'Só um ainda foge.' : `Ainda fogem: ${left}`;
       $('who').className = self ? 'self' : '';
-      $('who').replaceChildren(watching ? 'Pega-pega' : self ? 'Você é pegador' : 'Fuja dos pegadores',
-        el('small', { textContent: self && client.phase === 'reveal' ? 'Preso até a caçada começar.' : left === 1 ? 'Só um ainda foge.' : `Ainda fogem: ${left}` }));
+      $('who').replaceChildren(watching ? (freeze ? 'Congela' : 'Pega-pega') : self ? 'Você é pegador' : stuck ? 'Você virou estátua' : 'Fuja dos pegadores',
+        el('small', { textContent: self && client.phase === 'reveal' ? 'Preso até a caçada começar.' : freeze && !self && !stuck && iced ? `${count} Encoste para salvar.` : count }));
     });
   }
 
   #score(client) {
-    const { info } = client, tag = client.mode === 'tag', now = [...(client.snaps.at(-1)?.players.values() ?? [])];
-    const alive = new Set(now.filter((p) => p[1] & 1).map((p) => p[0])), hunters = new Set(now.filter((p) => p[1] & 128).map((p) => p[0]));
+    const { info } = client, tag = client.isTag, now = [...(client.snaps.at(-1)?.players.values() ?? [])];
+    const alive = new Set(now.filter((p) => p[1] & 1).map((p) => p[0])), hunters = new Set(now.filter((p) => p[1] & 128).map((p) => p[0])), iced = new Set(now.filter((p) => p[1] & 256).map((p) => p[0]));
     const cols = tag ? ['Toques', 'Pontos'] : ['Ouro', 'Diam.', 'Pontos'], values = (p) => (tag ? [p.catches, p.score] : [p.gold, p.diamonds, p.score]);
     const rows = [...info.roster].sort((a, b) => b.score - a.score || a.id - b.id);
-    this.#set('score', rows.map((p) => `${p.id}:${p.name}:${values(p)}:${alive.has(p.id)}:${hunters.has(p.id)}`).join() + tag, () => {
+    this.#set('score', rows.map((p) => `${p.id}:${p.name}:${values(p)}:${alive.has(p.id)}:${hunters.has(p.id)}:${iced.has(p.id)}:${this.talkers.has(p.id)}`).join() + tag, () => {
       const t = el('table', {}, el('tr', {}, ...['Placar', ...cols].map((x) => el('th', { textContent: x }))));
       for (const p of rows) {
         const chip = el('span', { className: 'chip' });
         chip.style.background = css(p.seat);
-        t.append(el('tr', { className: `${p.id === client.id ? 'me ' : ''}${hunters.has(p.id) ? 'mon ' : ''}${alive.has(p.id) ? '' : 'out'}` },
+        t.append(el('tr', { className: `${p.id === client.id ? 'me ' : ''}${hunters.has(p.id) ? 'mon ' : iced.has(p.id) ? 'ice ' : ''}${this.talkers.has(p.id) ? 'talk ' : ''}${alive.has(p.id) ? '' : 'out'}` },
           el('td', {}, chip, p.name + (p.bot ? ' (bot)' : '')), ...values(p).map((x) => el('td', { textContent: x }))));
       }
       $('score').replaceChildren(t);
@@ -187,12 +191,14 @@ export class Hud {
   #hold(client) {
     const h = client.hold, mine = client.controlling && client.isHeld, on = !!h && client.controlling && (mine || client.isMonster);
     const lost = client.controlling ? client.move.lost & LOST.arms : 0;
-    this.#show('wound', lost > 0 && !on);
-    this.#text('wound', lost === LOST.arms ? 'Sem braços: você não se mexe mais' : lost ? `Você perdeu ${the(lost)}` : '');
+    const ice = client.controlling && client.isIced && client.phase === 'hunt';
+    this.#show('wound', (lost > 0 && !on) || ice);
+    this.#set('woundice', ice, (v) => $('wound').classList.toggle('ice', v));
+    this.#text('wound', ice ? 'Congelado: espere um amigo encostar' : lost === LOST.arms ? 'Sem braços: você não se mexe mais' : lost ? `Você perdeu ${the(lost)}` : '');
     this.#show('hold', on);
-    this.#set('hudmode', `${on}${lost}`, () => {
+    this.#set('hudmode', `${on}${lost}${ice}`, () => {
       const c = $('hud').classList;
-      c.toggle('holding', on); c.toggle('wounded', lost > 0); c.toggle('armless', lost === LOST.arms);
+      c.toggle('holding', on); c.toggle('wounded', lost > 0 || ice); c.toggle('armless', lost === LOST.arms);
     });
     if (!on) return;
     const aim = client.aimedPart, gone = mine ? client.move.lost : lostOf(client, h.prey);
@@ -212,7 +218,7 @@ export class Hud {
   }
 
   #bag(client) {
-    const me = client.me, show = client.controlling && !client.isMonster && !!me && client.mode !== 'tag';
+    const me = client.me, show = client.controlling && !client.isMonster && !!me && !client.isTag;
     this.#show('bag', show);
     if (!show) return;
     this.#set('bag', me.carrying.join() + me.card, () => {
@@ -220,6 +226,46 @@ export class Hud {
       $('bag').replaceChildren(...(me.card ? [el('div', { className: 'card', textContent: 'Chave-cartão' })] : []), el('div', {}, 'Carregando', ...slots));
     });
   }
+
+  /** Rugido e investida: quanto falta para poder usar de novo, pela previsão da própria tela. */
+  #powers(client) {
+    const on = client.controlling && client.isMonster;
+    this.#show('powers', on);
+    if (!on) return;
+    for (const [id, wait, full] of [['power-roar', client.move.roarWait, MOVEMENT.roarCooldown], ['power-dash', client.move.dashWait, MOVEMENT.dashCooldown]]) {
+      this.#set(id, Math.round(wait * 10), () => {
+        const [, , left, bar] = $(id).children;
+        $(id).className = wait > 0 ? '' : 'ready';
+        left.textContent = wait > 0 ? `${Math.ceil(wait)} s` : '';
+        bar.style.transform = `scaleX(${1 - wait / full})`;
+      });
+    }
+  }
+
+  /** Voz: o estado do microfone, na rodada e na sala, e quem está falando por perto. */
+  voice(client, voice, talkers, solo) {
+    if (!client?.info) return;
+    const { state, talking } = voice, others = (client.info.voice ?? []).filter(([id]) => id !== client.id);
+    this.talkers = new Set(talking ? [...talkers, client.id] : talkers);
+    this.#set('mic', `${state}${talking}${others.length}${solo}`, () => {
+      $('mic').className = talking ? 'talk' : state;
+      $('mic-text').textContent = { asking: 'permita o microfone no navegador', mic: talking ? 'falando' : 'microfone ligado', muted: 'mudo', listen: 'só ouvindo' }[state]
+        ?? (solo ? 'falar (o caçador escuta)' : others.length ? `entrar na voz (${others.length})` : 'entrar na voz');
+      $('lobby-voice').className = voice.joined ? 'on' : '';
+      $('lobby-voice').textContent = { asking: 'Permita o microfone no navegador…', mic: 'Microfone ligado (V deixa mudo)', muted: 'Mudo (V liga o microfone)', listen: 'Só ouvindo (tentar o microfone)' }[state] ?? 'Entrar na voz';
+    });
+    this.#set('voicestate', state, () => {
+      if (state === 'off') $('voice-note').textContent = solo ? 'Falando alto, o caçador bot escuta você.'
+        : 'Na rodada, todos se ouvem só de perto. Use fone para não dar eco. A voz vai direto entre os computadores: quem entrar nela pode ver seu endereço IP.';
+      else if (state === 'mic') $('voice-note').textContent = '';
+    });
+    for (const [id, link] of others) {                     // chama quem está de fora, uma vez por pessoa
+      if (this.#greeted.has(link)) continue;
+      this.#greeted.add(link);
+      if (client.playing) this.feed(`${this.name(client, id)} entrou na voz${voice.joined ? '' : '. Aperte V para ouvir e falar'}`);
+    }
+  }
+  #greeted = new Set();
 
   // ---------------------------------------------------------------- avisos
 
@@ -237,9 +283,16 @@ export class Hud {
   }
 
   event(e, client, now) {
-    const who = this.name(client, e.by), me = e.by === client.id, tag = client.mode === 'tag', role = tag ? 'o pegador' : 'o monstro';
-    if (e.type === 'reveal') this.alert(me ? `Você é ${role}` : `${who} é ${role}. Corra!`, 'danger', 2.6, now);
-    else if (e.type === 'hunt') this.alert(client.isHunter ? (tag ? 'Pegue os outros' : 'Cace os outros') : tag ? 'O pegador está solto' : 'A caçada começou', 'danger', 1.3, now);
+    const who = this.name(client, e.by), me = e.by === client.id, tag = client.isTag, role = tag ? 'o pegador' : 'o monstro';
+    if (e.type === 'reveal') {
+      const two = e.hunters.length > 1, mine = e.hunters.includes(client.id);
+      this.alert(mine ? (two ? 'Você é pegador' : `Você é ${role}`) : two ? `${list(e.hunters.map((id) => this.name(client, id)))} são os pegadores. Corra!` : `${who} é ${role}. Corra!`, 'danger', 2.6, now);
+    } else if (e.type === 'hunt') this.alert(client.isHunter ? (client.isFreeze ? 'Congele os outros' : tag ? 'Pegue os outros' : 'Cace os outros') : tag ? 'O pegador está solto' : 'A caçada começou', 'danger', 1.3, now);
+    else if (e.type === 'frozen' || e.type === 'thawed') {
+      const other = this.name(client, e.target), hit = e.type === 'frozen';
+      if (e.target === client.id) this.alert(hit ? `${who} congelou você` : `${who} salvou você. Corra!`, hit ? 'ice' : 'sonar', 1.8, now);
+      else this.feed(`${who} ${hit ? 'congelou' : 'salvou'} ${other}`);
+    }
     else if (e.type === 'tagged') {
       const prey = this.name(client, e.target);
       if (e.target !== client.id) { this.feed(`${who} pegou ${prey}`); return; }
@@ -247,6 +300,10 @@ export class Hud {
       const g = $('grime').classList; g.remove('burnt'); void $('grime').offsetWidth; g.add('burnt');      // reinicia o clarão
     }
     else if (e.type === 'sonar') this.alert('Pulso de sonar', 'sonar', 1.1, now);
+    else if (e.type === 'roar') {
+      if (e.hit.includes(client.id)) this.alert('O rugido deixou você mais lento', 'danger', 1.4, now);
+      else if (me && client.phase === 'hunt') this.feed(e.hit.length ? `Seu rugido assustou ${list(e.hit.map((id) => this.name(client, id)))}` : 'Ninguém perto para assustar');
+    }
     else if (e.type === 'mako') { if (me) this.alert('O Mako está atrás de você. Saia da água!', 'danger', 2.2, now); else this.feed(`O Mako persegue ${who}`); }
     else if (e.type === 'grab' || e.type === 'tear' || e.type === 'drop') this.#holdEvent(e, client, now);
     else if (e.type === 'caught') {
@@ -318,7 +375,7 @@ export class Hud {
       };
       box.replaceChildren(
         row('Mapa', 'map', [[null, 'Votação'], ...MAPS.map((m, i) => [i, m.name])]),
-        row(info.mode === 'tag' ? 'Começa pegando' : 'Monstro', 'hunter', [[0, 'Sorteio'], ...info.roster.map((p) => [p.id, p.name + (p.id === client.id ? ' (você)' : p.bot ? ' (bot)' : '')])]),
+        row(info.mode === 'monster' ? 'Monstro' : 'Começa pegando', 'hunter', [[0, 'Sorteio'], ...info.roster.map((p) => [p.id, p.name + (p.id === client.id ? ' (você)' : p.bot ? ' (bot)' : '')])]),
       );
       if (focus) [...box.querySelectorAll('button')].find((b) => b.dataset.key === focus)?.focus();
     });
@@ -344,10 +401,10 @@ export class Hud {
   #result(client) {
     const { info, phase } = client;
     this.#set('resulttext', `${phase}${info.round}${client.mode}${JSON.stringify(info.result)}`, () => {
-      const rows = [...info.roster].sort((a, b) => b.score - a.score), tag = client.mode === 'tag';
+      const rows = [...info.roster].sort((a, b) => b.score - a.score), tag = client.isTag;
       const [title, text] = phase === 'end'
         ? ['Fim da partida', this.#champions(rows)]
-        : (tag ? this.#tagResult : this.#huntResult).call(this, client);
+        : (client.isFreeze ? this.#freezeResult : tag ? this.#tagResult : this.#huntResult).call(this, client);
       const kids = [el('h2', { textContent: title }), el('p', { textContent: text })];
       if (phase === 'end') {
         const t = el('table'), what = tag ? ['toque', 'toques'] : ['captura', 'capturas'];
@@ -377,16 +434,23 @@ export class Hud {
     return ['Tempo esgotado', ids.length ? `Escaparam: ${this.#names(client)}` : 'Ninguém escapou.'];
   }
 
+  #freezeResult(client) {
+    const r = client.info.result, hunters = (r?.hunters ?? []).map((id) => this.name(client, id));
+    if (r?.winner === 'monster') return ['Todos congelados', `${list(hunters)} ${hunters.length > 1 ? 'congelaram' : 'congelou'} todo mundo.`];
+    return ['Tempo esgotado', `Livres até o fim: ${this.#names(client)}`];
+  }
+
   #names(client) { return list((client.info.result?.survivors ?? []).map((id) => this.name(client, id))); }
 
   lobby(client, solo) {
     const { info } = client;
     this.#picks('lobby-picks', client);
-    this.#set('lobby', JSON.stringify([info.roster, info.host, client.id, solo]), () => {
+    const talk = new Map((info.voice ?? []).map(([id, , on]) => [id, on === 2 ? 'na voz' : 'só ouvindo']));
+    this.#set('lobby', JSON.stringify([info.roster, info.host, client.id, solo, info.voice]), () => {
       $('room-code').textContent = solo ? '' : client.room;
       if (solo) $('room-link').textContent = '';          // o convite da sala vem de main.js, que sabe o endereço da rede
       $('copy').hidden = solo;
-      $('room-list').replaceChildren(...info.roster.map((p) => el('li', {}, p.name + (p.id === client.id ? ' (você)' : ''), el('span', { textContent: p.bot ? 'bot' : p.id === info.host ? 'dono da sala' : 'pronto' }))));
+      $('room-list').replaceChildren(...info.roster.map((p) => el('li', {}, p.name + (p.id === client.id ? ' (você)' : ''), el('span', { textContent: [p.bot ? 'bot' : p.id === info.host ? 'dono da sala' : 'pronto', talk.get(p.id)].filter(Boolean).join(', ') }))));
       $('begin').hidden = !client.isHost;
       $('lobby-note').textContent = client.isHost ? '' : 'Esperando o dono da sala começar.';
     });

@@ -502,6 +502,25 @@ const RECIPES = {
     return wet(mix(0.95, [b, 0, 1], [sparkle, 0.02, 0.24], [by(bq(white(0.012), 'hp', 2600), ad(0.0002, 0.01)), 0, 0.4], [thump(230, 130, 0.05), 0, 0.29], [by(fur(0.12), ad(0.01, 0.12)), 0, 0.12]), 'base', 0.34);
   },
 
+  /** Gelo crescendo: estalos que aceleram, cristais que sobem de tom e um sopro frio. */
+  freeze() {
+    const d = 0.62, f0 = U(980, 1180), rise = buf(1.3);
+    [1, 1.26, 1.5, 1.89, 2.38].forEach((k, i) => add(rise, nz(modal(strike(0.0003), crystal(f0 * k, 0.8 - i * 0.08), 1)), i * J(0.075, 0.2), 0.5 + i * 0.1));
+    const crackle = grit(d, glide([0, 60], [d * 0.75, 900], [d, 200]), { f: [2600, 11000], t60: [0.004, 0.03], noisy: 0.4, env: line([[0, 0.3], [d * 0.7, 1], [d, 0.3]]) });
+    const snap = by(bq(white(0.06), 'hp', 1500), ad(0.0002, 0.045)), air = by(svf(white(0.9), 'bp', glide([0, 2200], [0.5, 6800], [0.9, 4200]), 1.1), line([[0, 0], [0.42, 1], [0.9, 0]]), wobble(0.9, 30, 0.5));
+    return wet(mix(1.5, [rise, 0.05, 0.75], [crackle, 0, 0.6], [snap, d * 0.8, 0.6], [thump(210, 96, 0.13), d * 0.8, 0.4], [ring(J(620, 0.1), 0.0004, 0.5, { n: 40, t60: 0.3, roll: 6000, tilt: 0.1 }), d * 0.8, 0.4], [air, 0, 0.16]), 'base', 0.34);
+  },
+
+  /** Gelo quebrando por cima de alguém: racha, solta cascas e termina leve. */
+  thaw() {
+    const early = buf(0.6), late = buf(1.1), f0 = U(1250, 1450), chime = buf(1.1);
+    for (let i = 0; i < 30; i++) shard(early, -Math.log(1 - rnd()) * 0.05, U(0.15, 1) ** 1.5, 0);
+    for (let i = 0; i < 26; i++) { const t = 0.2 - Math.log(1 - rnd()) * 0.16; shard(late, t, U(0.1, 1) ** 1.6 * Math.exp(-(t - 0.2) * 2), Math.floor(U(0, 3))); }
+    [1, 1.335, 2].forEach((k, i) => add(chime, nz(modal(strike(0.0003), crystal(f0 * k, 0.6), 0.9)), 0.06 + i * 0.07, 0.6));
+    const crack = by(bq(white(0.07), 'hp', 1300), ad(0.0002, 0.05)), water = grit(0.8, glide([0, 20], [0.3, 160], [0.8, 30]), { f: [700, 2400], t60: [0.02, 0.06], noisy: 0.05, env: ad(0.1, 0.9) });
+    return wet(mix(1.3, [crack, 0, 0.9], [thump(170, 78, 0.12), 0, 0.5], [by(band(white(0.14), 300, 1500), ad(0.0008, 0.11)), 0, 0.5], [early, 0.002, 0.6], [late, 0, 0.35], [chime, 0, 0.3], [water, 0.1, 0.22]), 'base', 0.28);
+  },
+
   pickupCard() {
     const flick = (f) => mix(0.1, [ring(f, 0.0005, 0.1, { n: 16, t60: 0.04, roll: 3200, tilt: 0.15 }), 0, 1], [by(band(white(0.03), 1500, 9000), ad(0.0002, 0.018)), 0, 0.65]);
     const slide = by(svf(pink(0.1), 'bp', glide([0, 2200], [0.1, 4600]), 1.2), line([[0, 0.3], [0.06, 1], [0.1, 0]]), wobble(0.1, 200, 0.2));
@@ -689,6 +708,8 @@ const SPEC = {
   unlock: { n: 2, tone: 'body', lufs: -16, gain: 0.8, pitch: 0.02, range: 28 },
   pickupGold: { n: 3, tone: 'metal', lufs: -18, gain: 0.65, pitch: 0.04, range: 18 },
   pickupDiamond: { n: 3, lufs: -18, gain: 0.55, pitch: 0.03, range: 18 },
+  freeze: { n: 2, tone: 'glass', lufs: -16, gain: 1, pitch: 0.03, range: 40 },
+  thaw: { n: 2, tone: 'glass', lufs: -16, gain: 1, pitch: 0.04, range: 40 },
   pickupCard: { n: 2, lufs: -21, gain: 0.65, pitch: 0.04, range: 14 },
   recycled: { n: 2, tone: 'body', lufs: -15, gain: 0.9, pitch: 0.02, range: 38 },
   grab: { n: 3, tone: 'body', lufs: -14, gain: 1, pitch: 0.03, range: 36 },

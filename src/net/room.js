@@ -2,7 +2,7 @@
 // recebe objetos {send(texto)}, então roda no servidor Node e também dentro do navegador (solo).
 import { GAME } from '../../config/game.js';
 import { Match } from '../round.js';
-import { unpackInput, rayNearBody, packInfo, packMove, applyMove, packSnapshot, cleanName } from './protocol.js';
+import { unpackInput, rayNearBody, packInfo, packMove, applyMove, packSnapshot, cleanName, cleanSignal } from './protocol.js';
 
 const DT = GAME.fixedStep;
 const MAX_CUSHION = 8;               // comandos em espera, no máximo, para cobrir falhas da rede (~130 ms)
@@ -14,7 +14,7 @@ export class Room {
     this.code = code;
     this.match = new Match(seed);
     this.clients = new Map();        // playerId -> cliente
-    this.acc = 0; this.tick = 0;
+    this.acc = 0; this.tick = 0; this.links = 0;
     this.gone = new Map();           // chave da aba -> corpo que ela deixou, para quem recarrega a página
     this.pending = [];               // eventos desde o último retrato
   }
@@ -27,7 +27,8 @@ export class Room {
     name = this.#freeName(cleanName(name));
     const p = this.#comeBack(key, name) ?? this.match.addHuman(name);
     if (!p) { socket.send(JSON.stringify({ t: 'full' })); return null; }
-    const c = { socket, player: p, key, queue: [], ack: 0, budget: GAME.net.maxInputBurst, silent: 0, cushion: 0, info: '' };
+    const c = { socket, player: p, key, queue: [], ack: 0, budget: GAME.net.maxInputBurst, silent: 0, cushion: 0, info: '',
+      link: ++this.links, voice: 0 };      // link: número desta conexão (o corpo pode trocar de dono); voice: 0 fora, 1 só ouvindo, 2 microfone ligado
     this.clients.set(p.id, c);
     socket.send(JSON.stringify({ t: 'hi', id: p.id, room: this.code }));
     return c;
@@ -72,7 +73,16 @@ export class Room {
     else if (m.t === 'mode' && c.player.id === this.hostId) this.match.setMode(m.mode);
     else if (m.t === 'pick' && c.player.id === this.hostId) this.match.choose(m);
     else if (m.t === 'start' && c.player.id === this.hostId) this.match.start(m.mode);
+    else if (m.t === 'voice' && [0, 1, 2].includes(m.on)) c.voice = m.on;
+    else if (m.t === 'rtc') this.#relay(c, m);
     else if (m.t === 'ping' && Number.isFinite(m.at)) c.socket.send(JSON.stringify({ t: 'pong', at: m.at }));
+  }
+
+  /** Entrega um bilhete da voz, só entre dois que escolheram entrar nela. */
+  #relay(c, m) {
+    const to = this.clients.get(m.to), d = cleanSignal(m.d);
+    if (!d || !to || to === c || to.link !== m.link || !c.voice || !to.voice) return;
+    to.socket.send(JSON.stringify({ t: 'rtc', from: c.player.id, link: c.link, d }));
   }
 
   /** Avança o relógio real. Quem chama passa quanto tempo passou. */
@@ -128,12 +138,13 @@ export class Room {
     const m = this.match;
     if (!p.move.frozen) return 0;
     if (p.isMonster && m.phase === 'reveal') return m.time;
-    if (m.isTag) return p.stun;                  // acabou de virar pegador
+    if (m.isTag) return p.stun;                  // acabou de virar pegador; no Congela ninguém sabe quando será salvo
     return p.isMonster && m.phase === 'hunt' && !m.hold ? m.pause : 0;      // a presa só sai quando o esforço encher
   }
 
   broadcast() {
-    const info = JSON.stringify({ t: 'info', ...packInfo(this.match), host: this.hostId, room: this.code });
+    const info = JSON.stringify({ t: 'info', ...packInfo(this.match), host: this.hostId, room: this.code,
+      voice: [...this.clients.values()].filter((c) => c.voice).map((c) => [c.player.id, c.link, c.voice]) });
     for (const c of this.clients.values()) if (c.info !== info && c.socket.send(info) !== false) c.info = info;
     const snap = packSnapshot(this.match);
     snap.t = 'snap'; snap.k = this.tick;

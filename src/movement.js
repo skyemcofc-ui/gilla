@@ -34,6 +34,10 @@ export function createMoveState(pos, yaw = 0) {
     mantle: 0, mantleX: 0, mantleZ: 0,   // passando por cima de uma borda
     waterDepth: 0, swimming: false,
     speedMult: 1, frozen: false,
+    beast: false,                // é o monstro: tem rugido e investida
+    roarWait: 0, dashWait: 0,    // s até poder usar cada um de novo
+    dash: 0, dashX: 0, dashZ: 0, // investida: s que faltam e para onde
+    scare: 0,                    // s de susto depois do rugido: mais lento
     lost: 0,                     // partes arrancadas (ver LOST): a mão perdida não obedece mais
     stepOffset: 0,               // quanto subiu em degraus; a câmera usa para suavizar
     hands: [createHand(), createHand()],
@@ -288,7 +292,7 @@ function stepArmPull(s, input, world, dt, cfg) {
   }
   if (!stroke) return null;
   const now = s.vel.x * f.x + s.vel.z * f.z;
-  const next = now + clamp(cfg.armWalkSpeed * s.speedMult - now, 0, cfg.armPullAccel * dt), keep = Math.exp(-cfg.strokeGrip * dt);
+  const next = now + clamp(cfg.armWalkSpeed * paceOf(s, cfg) - now, 0, cfg.armPullAccel * dt), keep = Math.exp(-cfg.strokeGrip * dt);
   s.vel.x = f.x * next + (s.vel.x - f.x * now) * keep;
   s.vel.z = f.z * next + (s.vel.z - f.z * now) * keep;
   return 'stroke';
@@ -465,6 +469,31 @@ function stepJumpKey(s, input, grounded, dt, cfg) {
   }
 }
 
+/** Fração da velocidade normal: a do papel (monstro, pegador) e a do susto. */
+const paceOf = (s, cfg) => s.speedMult * (s.scare > 0 ? cfg.scareSpeed : 1);
+
+/**
+ * Poderes do monstro. Ficam no movimento, e não na partida, para a tela de quem usa responder na hora;
+ * o efeito do rugido nos outros é da partida. A investida vale do chão, do ar ou pendurado.
+ */
+function stepPowers(s, input, dt, cfg) {
+  s.scare = Math.max(0, s.scare - dt);
+  if (!s.beast) return;
+  s.roarWait = Math.max(0, s.roarWait - dt); s.dashWait = Math.max(0, s.dashWait - dt);
+  if (s.dash > 0) {
+    s.dash = s.frozen || s.swimming ? 0 : Math.max(0, s.dash - dt);
+    const v = lenH(s.vel);
+    if (s.dash === 0 && v > cfg.dashExit) { s.vel.x *= cfg.dashExit / v; s.vel.z *= cfg.dashExit / v; }
+  }
+  if (input.roar && s.roarWait === 0) { s.roarWait = cfg.roarCooldown; s.events.push({ type: 'roar' }); }
+  if (!input.dash || s.dashWait > 0 || s.swimming) return;
+  const f = forwardH(s.yaw);
+  for (const i of [0, 1]) releaseHand(s, i, cfg);
+  s.dash = cfg.dashTime; s.dashX = f.x; s.dashZ = f.z; s.dashWait = cfg.dashCooldown;
+  s.vel.y = Math.max(s.vel.y, cfg.dashLift); s.mantle = 0;
+  s.events.push({ type: 'dash' });
+}
+
 export function stepMovement(s, input, world, dt, cfg = MOVEMENT) {
   s.yaw = input.yaw; s.pitch = input.pitch;
   if (s.frozen) input = { ...IDLE, yaw: s.yaw, pitch: s.pitch };
@@ -473,6 +502,8 @@ export function stepMovement(s, input, world, dt, cfg = MOVEMENT) {
   s.waterDepth = world.waterDepth(s.pos);
   s.swimming = s.waterDepth > s.height * 0.55;
 
+  stepPowers(s, input, dt, cfg);
+  if (s.dash > 0) input = { ...input, hands: IDLE.hands };      // no meio da investida as mãos não agarram nada
   stepHands(s, input, world, dt, cfg);
   const [h0, h1] = s.hands;
   const grounded = s.onGround || (s.airTime < cfg.coyoteTime && s.vel.y <= 0);
@@ -490,7 +521,7 @@ export function stepMovement(s, input, world, dt, cfg = MOVEMENT) {
   const wantsJump = s.jumpBuffer > 0 || (input.autoBhop && input.jumpHeld);
   const wish = v3(f.x * input.forward + r.x * input.strafe, 0, f.z * input.forward + r.z * input.strafe);
   const wishLen = Math.min(1, lenH(wish)), wishDir = norm(wish);
-  const run = cfg.runSpeed * s.speedMult * wishLen;
+  const run = cfg.runSpeed * paceOf(s, cfg) * wishLen;
 
   // Duas mãos na parede: W/A/S/D escalam, e olhar para cima vale como W. No resto, o próprio braço puxa.
   if (s.climbing && !input.forward && !input.strafe && s.pitch > cfg.climbLook && !input.hands[0].ray) input = { ...input, forward: 1 };
@@ -542,6 +573,9 @@ export function stepMovement(s, input, world, dt, cfg = MOVEMENT) {
   }
   s.vel.y -= gravity * dt;
   if (s.mantle > 0) { s.vel.x = s.mantleX * cfg.mantleForward; s.vel.z = s.mantleZ * cfg.mantleForward; }
+  if (s.dash > 0) { s.vel.x = s.dashX * cfg.dashSpeed; s.vel.z = s.dashZ * cfg.dashSpeed; }
+  const fast = s.scare > 0 ? cfg.armWalkSpeed * paceOf(s, cfg) / lenH(s.vel) : 1;
+  if (fast < 1) { const k = Math.max(fast, Math.exp(-cfg.scareDrag * dt)); s.vel.x *= k; s.vel.z *= k; }      // assustado: o embalo também some
   constrainArms(s, cfg);
 
   // Integração e contato

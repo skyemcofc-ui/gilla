@@ -237,7 +237,7 @@ export function surface(params, field = null) {
  *   fade   0 inteiro .. 1 sumiu, em pontilhado (sem trocar de shader nem ordenar transparência)
  *   ember  0 pelo .. 1 brasa (pegador do modo Tag)
  */
-export const makeLight = (level = 0.1, limit = 2.4) => ({ value: new THREE.Color(level, level, level), limit: { value: limit }, fade: { value: 0 }, ember: { value: 0 } });
+export const makeLight = (level = 0.1, limit = 2.4) => ({ value: new THREE.Color(level, level, level), limit: { value: limit }, fade: { value: 0 }, ember: { value: 0 }, ice: { value: 0 } });
 
 const NO_LIMIT = { value: 1e3 }, NONE = { value: 0 }, GREY = { value: 0.85 };
 
@@ -247,7 +247,7 @@ export function lit(params, light, { swim = false, grey = false, ember = null } 
   m.onBeforeCompile = (s) => {
     s.uniforms.uLight = light; s.uniforms.uTime = shared.uTime;
     s.uniforms.uLimit = light.limit ?? NO_LIMIT; s.uniforms.uFade = light.fade ?? NONE;
-    s.uniforms.uGrey = grey ? GREY : NONE;
+    s.uniforms.uGrey = grey ? GREY : NONE; s.uniforms.uIce = light.ice ?? NONE;
     if (ember) { s.uniforms.uEmber = light.ember ?? NONE; s.uniforms.uLava = { value: ember }; }
     if (swim) {
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime;')
@@ -255,11 +255,21 @@ export function lit(params, light, { swim = false, grey = false, ember = null } 
     }
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', `#include <common>
-        uniform vec3 uLight; uniform float uLimit; uniform float uFade; uniform float uGrey;
+        uniform vec3 uLight; uniform float uLimit; uniform float uFade; uniform float uGrey; uniform float uIce;
         vec3 toGrey(vec3 c) { return mix(c, vec3(dot(c, vec3(0.33, 0.45, 0.22))), uGrey); }`)
       .replace('#include <map_fragment>', `if (uFade > 0.0 && fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy / 2.0), vec2(0.06711056, 0.00583715)))) < uFade) discard;
         #include <map_fragment>`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+        if (uIce > 0.0) {                                 // estátua do modo Congela: a cor vira gelo, com o relevo da pessoa por baixo
+          float lum = dot(diffuseColor.rgb, vec3(0.33, 0.45, 0.22));
+          diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.16, 0.42, 0.62), vec3(0.8, 0.95, 1.0), smoothstep(0.0, 0.35, lum)) * 0.8 + diffuseColor.rgb * 0.3, uIce);
+          roughnessFactor = mix(roughnessFactor, 0.16, uIce);
+        }`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        if (uIce > 0.0) {
+          float rim = pow(1.0 - abs(dot(normal, normalize(vViewPosition))), 2.2);
+          totalEmissiveRadiance += uIce * (vec3(0.015, 0.05, 0.075) + vec3(0.2, 0.5, 0.62) * rim);
+        }
         vec3 upV = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
         totalEmissiveRadiance += diffuseColor.rgb * toGrey(uLight) * (0.6 + 0.4 * dot(normal, upV));`)
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>

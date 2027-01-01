@@ -26,6 +26,7 @@ export class BotBrain {
     this.known = new Map();                        // presa -> {pos, age} que o caçador lembra
     this.bad = new Map();                          // nós onde travou há pouco: evita por um tempo
     this.waited = 0; this.useCooldown = 0; this.lost = 0; this.threat = null;
+    this.friend = null; this.friendFor = 0;        // modo Congela: a estátua que vai salvar, e há quanto tempo tenta
   }
 
   think(p, match, dt) {
@@ -69,7 +70,7 @@ export class BotBrain {
 
   #hunt(p, match, dt) {
     const world = match.map.world, eye = eyeOf(p);
-    const prey = match.players.filter((x) => !x.isMonster && canMove(x));      // quem não se mexe pode esperar
+    const prey = match.players.filter((x) => !x.isMonster && canMove(x) && !x.ice && x.shield < 0.6);      // quem não se mexe pode esperar
     let target = null, best = Infinity;
     for (const x of prey) {
       let k = this.known.get(x.id);
@@ -113,6 +114,7 @@ export class BotBrain {
       if (up) { this.inp.pitch = 0.5; this.inp.hands[0].held = this.inp.hands[1].held = true; }           // pendurada na parede: sobe atrás
     } else this.#follow(p, match, dt);
 
+    if (visible && p.move.beast) this.#powers(p, match, target, real);
     if (visible && real < strikeRange() * 1.25) {
       const to = sub(target.move.pos, p.move.pos);
       this.#turn(p, yawOf(to), dt);
@@ -120,6 +122,14 @@ export class BotBrain {
       this.waited += dt;
       if (this.waited > this.reaction) { if (match.isTag) this.inp.hands[1].held = true; else this.inp.grab = real < strikeRange(); }
     } else this.waited = 0;
+  }
+
+  /** Monstro com a presa à vista: ruge quando ela foge por perto e investe quando o caminho até ela é reto. */
+  #powers(p, match, target, real) {
+    const s = p.move, to = target.move.pos, off = Math.abs(wrapAngle(yawOf(sub(to, s.pos)) - this.inp.yaw));
+    if (s.roarWait === 0 && real > 3 && real < GAME.roar.range * 0.7 && this.rng() < 0.01) this.inp.roar = true;
+    if (s.dashWait === 0 && real > 3 && real < 5.5 && off < 0.14 && Math.abs(to.y - s.pos.y) < 0.6 && this.rng() < 0.015
+      && match.map.nav.clearLine(s.pos, to, 0)) this.inp.dash = true;
   }
 
   // ---------------------------------------------------------------- presa
@@ -130,12 +140,13 @@ export class BotBrain {
     const d = dist(p.move.pos, m.move.pos);
     const sees = d < 26 && map.world.lineOfSight(eyeOf(p), eyeOf(m));
     const danger = d < GAME.botFearRadius || (sees && d < 26);
+    if (match.isFreeze && this.#rescue(p, match, d, sees, dt)) return;
 
     if (danger && this.mode !== 'fugir') { this.mode = 'fugir'; this.decide = 0; }
     if (this.decide <= 0) {
       this.decide = danger ? 0.55 : 1.4;
       if (danger) this.#pickEscape(p, match);
-      else if (this.mode === 'fugir' || this.mode === 'esconder') {
+      else if (this.mode === 'fugir' || this.mode === 'esconder' || this.mode === 'salvar') {
         // Escapou: fica escondida enquanto o monstro rondar por perto.
         const there = this.goal && distH(p.move.pos, this.goal.pos) < 1;
         this.mode = d < 24 && this.rng() > 0.12 ? 'esconder' : 'explorar';
@@ -152,6 +163,28 @@ export class BotBrain {
     }
     this.#follow(p, match, dt);
     if (this.mode === 'esconder' && !this.path.length) this.#turn(p, yawOf(sub(m.move.pos, p.move.pos)), dt * 0.3);
+  }
+
+  /** Congela: vai encostar na estátua que dá para alcançar com folga antes do pegador. Devolve se está indo. */
+  #rescue(p, match, near, sees, dt) {
+    const iced = match.players.filter((x) => x.ice && x !== p);
+    if (this.friend && (!this.friend.ice || this.friendFor > 14)) { if (this.friend.ice) this.avoided = this.friend; this.friend = null; }
+    if (!iced.length || near < (sees ? 7 : 4)) { this.friend = null; return false; }
+    if (!this.friend || this.repath <= 0) {
+      let best = null, bs = 1;
+      for (const x of iced) {
+        const guard = dist(match.threatTo(x).move.pos, x.move.pos), score = guard - dist(p.move.pos, x.move.pos) * 0.55 - (x === this.avoided ? 12 : 0);
+        if (guard > 5 && score > bs) { bs = score; best = x; }
+      }
+      if (best !== this.friend) { this.friend = best; this.friendFor = 0; this.path = []; }
+      if (!best) { this.avoided = null; this.repath = 0.5; return false; }
+      this.#goTo(p, match, match.map.nav.nearest(best.move.pos), true);
+      this.repath = 0.6;
+    }
+    this.mode = 'salvar'; this.decide = 0; this.friendFor += dt;
+    const to = this.friend.move.pos, close = distH(p.move.pos, to) < 3 && Math.abs(to.y - p.move.pos.y) < 1.2 && match.map.world.lineOfSight(eyeOf(p), eyeOf(this.friend));
+    if (close || !this.path.length) this.#steer(p, to, dt, false); else this.#follow(p, match, dt);
+    return true;
   }
 
   /** Lugar que a presa alcança antes do monstro, longe dele e de preferência escondido. */
