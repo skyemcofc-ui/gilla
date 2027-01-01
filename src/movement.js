@@ -27,7 +27,9 @@ export function createMoveState(pos, yaw = 0) {
     half: MOVEMENT.halfWidth, height: MOVEMENT.height,
     onGround: false, groundTime: 0, airTime: 0, groundBox: null,
     airGain: 0, jumpBuffer: 0, launched: false,
-    jumpCharge: 0, jumpFull: false,      // s segurando o espaço no chão; o pulo pedido é o carregado
+    jumpCharge: 0,               // s segurando o espaço
+    jumpFull: false,             // o pulo pedido é o carregado
+    jumpTap: false,              // este aperto do espaço ainda não virou pulo
     climbing: false, swapTimer: 0, nextSwap: 0,
     mantle: 0, mantleX: 0, mantleZ: 0,   // passando por cima de uma borda
     waterDepth: 0, swimming: false,
@@ -440,20 +442,26 @@ const IDLE = {
 };
 
 /**
- * Espaço. No chão, segurar enche a carga e soltar é que pula: normal, ou carregado se ela encheu.
- * Quem aperta no ar ou logo ao pousar está no ritmo do bhop e pula na hora, assim como no auto-bhop.
+ * Espaço. Segurar enche a carga em qualquer situação: parado, correndo com os braços, no ar ou pendurado.
+ * Soltar cheio pede o pulo carregado; soltar antes, no chão, o normal.
+ * Quem aperta no ar ou logo ao pousar está no ritmo do bhop: pula na hora, e a carga segue enchendo.
  */
-function stepJumpKey(s, input, ready, dt, cfg) {
+function stepJumpKey(s, input, grounded, dt, cfg) {
+  const off = s.frozen || s.swimming || input.autoBhop;
   s.jumpBuffer = Math.max(0, s.jumpBuffer - dt);
   if (s.jumpBuffer === 0) s.jumpFull = false;
-  if (s.frozen || s.swimming || input.autoBhop) s.jumpCharge = 0;
-  const rhythm = !s.onGround || s.groundTime < cfg.bhopGrace;
-  if (input.jumpPressed && (rhythm || s.swimming || input.autoBhop || !input.jumpHeld)) {
-    s.jumpBuffer = cfg.jumpBuffer; s.jumpFull = false; s.jumpCharge = 0;
-  } else if (!input.jumpHeld && s.jumpCharge > 0) {
-    s.jumpBuffer = cfg.jumpBuffer; s.jumpFull = s.jumpCharge >= cfg.jumpChargeTime; s.jumpCharge = 0;
-  } else if (input.jumpHeld && ready && s.jumpBuffer === 0 && !s.frozen && !s.swimming && !input.autoBhop) {
-    s.jumpCharge = Math.min(cfg.jumpChargeTime, s.jumpCharge + dt);
+  if (input.jumpPressed) {
+    const still = s.onGround && s.groundTime >= cfg.bhopGrace;
+    s.jumpBuffer = still && input.jumpHeld && !off ? 0 : cfg.jumpBuffer;
+    s.jumpTap = true; s.jumpFull = false; s.jumpCharge = 0;
+  }
+  if (off) { s.jumpCharge = 0; s.jumpTap = false; return; }
+  if (input.jumpHeld) s.jumpCharge = Math.min(cfg.jumpChargeTime, s.jumpCharge + dt);
+  else if (s.jumpCharge > 0) {
+    s.jumpFull = s.jumpCharge >= cfg.jumpChargeTime;
+    if (s.jumpFull) s.jumpBuffer = cfg.jumpChargedWait;
+    else if (s.jumpTap && grounded) s.jumpBuffer = cfg.jumpBuffer;
+    s.jumpCharge = 0; s.jumpTap = false;
   }
 }
 
@@ -467,6 +475,10 @@ export function stepMovement(s, input, world, dt, cfg = MOVEMENT) {
 
   stepHands(s, input, world, dt, cfg);
   const [h0, h1] = s.hands;
+  const grounded = s.onGround || (s.airTime < cfg.coyoteTime && s.vel.y <= 0);
+  stepJumpKey(s, input, grounded, dt, cfg);
+  const charged = s.jumpFull && !s.swimming && !s.frozen && (grounded || h0.gripping || h1.gripping);
+  if (charged) for (const i of [0, 1]) releaseHand(s, i, cfg);      // vale também no meio da passada e pendurado
   const holding = h0.gripping || h1.gripping;
   const hanging = [h0, h1].filter((h) => h.gripping && h.normal.y < 0.5).length;
   let pushing = holding && Math.min(h0.gripping ? h0.sincePush : 9, h1.gripping ? h1.sincePush : 9) < 0.12;
@@ -475,8 +487,6 @@ export function stepMovement(s, input, world, dt, cfg = MOVEMENT) {
 
   const f = forwardH(s.yaw), r = rightH(s.yaw);
   // W/A/S/D andam para todos os lados, relativos à câmera; as passadas de braço vão para onde se olha.
-  const grounded = s.onGround || (s.airTime < cfg.coyoteTime && s.vel.y <= 0);
-  stepJumpKey(s, input, grounded && !hanging, dt, cfg);
   const wantsJump = s.jumpBuffer > 0 || (input.autoBhop && input.jumpHeld);
   const wish = v3(f.x * input.forward + r.x * input.strafe, 0, f.z * input.forward + r.z * input.strafe);
   const wishLen = Math.min(1, lenH(wish)), wishDir = norm(wish);
@@ -505,9 +515,9 @@ export function stepMovement(s, input, world, dt, cfg = MOVEMENT) {
       s.vel.y = atSurface ? cfg.waterExitJump : Math.max(s.vel.y, cfg.swimUpSpeed);
     }
   } else {
-    if (grounded && wantsJump && !hanging) {
-      s.vel.y = s.jumpFull ? cfg.jumpChargedSpeed : cfg.jumpSpeed;
-      s.jumpBuffer = s.jumpCharge = 0; s.jumpFull = false; s.airGain = 0; s.launched = false;
+    if (charged || (grounded && wantsJump && !hanging)) {
+      s.vel.y = charged ? cfg.jumpChargedSpeed : cfg.jumpSpeed;
+      s.jumpBuffer = 0; s.jumpFull = s.jumpTap = false; s.airGain = 0; s.launched = false;
       for (const i of [0, 1]) if (s.hands[i].gripping) releaseHand(s, i, cfg);      // o pulo vence a passada
       s.airTime = cfg.coyoteTime; s.onGround = false; jumped = true;
       s.events.push({ type: 'jump', speed: lenH(s.vel) });

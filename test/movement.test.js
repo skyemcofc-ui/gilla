@@ -130,6 +130,54 @@ test('pulo carregado: apertar no ritmo do bhop pula na hora, sem esperar soltar'
   near(lenH(s.vel), 9, 1e-6);
 });
 
+test('pulo carregado: enche e pula também correndo com os braços, pendurado e no ar', () => {
+  const launch = (world, s, hands, after = hands) => {                    // segura 1,1 s e solta: velocidade e espera do pulo
+    let i = 0;
+    for (; i < 60; i++) stepMovement(s, input(hands(i)), world, DT);
+    for (let k = 0; k < 66; k++, i++) stepMovement(s, input({ ...hands(i), jumpPressed: k === 0, jumpHeld: true }), world, DT);
+    near(s.jumpCharge, M.jumpChargeTime);
+    s.events.length = 0;
+    for (let k = 0; k < 40; k++, i++) {
+      stepMovement(s, input({ ...after(i), jumpPressed: false }), world, DT);
+      if (s.events.splice(0).some((e) => e.type === 'jump')) return { up: s.vel.y, wait: k * DT };
+    }
+    return { up: 0, wait: Infinity };
+  };
+  const strides = (i) => ({ hands: [hand({ held: i % 30 < 15 }), hand({ held: i % 30 >= 15 })] });
+  for (const hands of [strides, () => ({ hands: [hand({ held: true }), hand({ held: true })] })]) {
+    const world = flat(), r = launch(world, standing(world), hands);
+    assert.ok(r.up > 10 && r.wait < 0.3, `correndo com os braços: ${JSON.stringify(r)}`);
+  }
+  const wall = flat(); wall.addBox(-3, 0, -4, 3, 9, -1);
+  const hung = standing(wall, v3(0, 0, -0.3)), up = launch(wall, hung, () => ({ pitch: 0.2, hands: [hand({ held: true }), hand({ held: true })] }));
+  assert.ok(up.up > 10 && up.wait < DT, `da parede: ${JSON.stringify(up)}`);
+  assert.ok(hung.hands.every((h) => !h.gripping));
+});
+
+test('pulo carregado: solto cheio no ar espera tocar o chão; longe do chão, não pula', () => {
+  for (const [height, jumps] of [[0.6, 1], [9, 0]]) {
+    const world = flat(), s = createMoveState(v3(0, height, 0));
+    s.jumpCharge = M.jumpChargeTime; s.airTime = 1;        // já caindo há um tempo
+    let n = 0;
+    for (let i = 0; i < 90; i++) {
+      stepMovement(s, input(), world, DT);
+      for (const e of s.events.splice(0)) if (e.type === 'jump') { n++; assert.ok(s.vel.y > 10 && s.pos.y < 0.5); }
+    }
+    assert.equal(n, jumps, `de ${height} m`);
+  }
+});
+
+test('pulo carregado: no bhop, cada toque dá um pulo só', () => {
+  const world = flat(), s = settled(world); let jumps = 0;
+  stepMovement(s, input({ jumpPressed: true }), world, DT); s.events.length = 0;
+  while (!(s.vel.y < 0 && s.pos.y < 0.2)) stepMovement(s, input(), world, DT);
+  for (let i = 0; i < 100; i++) {
+    stepMovement(s, input({ jumpPressed: i === 0, jumpHeld: i < 5 }), world, DT);
+    jumps += s.events.splice(0).filter((e) => e.type === 'jump').length;
+  }
+  assert.equal(jumps, 1);
+});
+
 test('auto-bhop: segurar espaço só repete o pulo com a opção ligada', () => {
   const jumps = (autoBhop) => {
     const world = flat(), s = settled(world);

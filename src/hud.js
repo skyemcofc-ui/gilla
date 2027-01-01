@@ -156,7 +156,7 @@ export class Hud {
       if (prey) this.#key('F', `agarrar ${this.name(client, prey)}`, true); else this.#prompt(client, t);
     }
     const fill = Math.min(1, m.jumpCharge / MOVEMENT.jumpChargeTime);
-    this.#show('charge', m.jumpCharge > 0.1);              // um toque não chega a piscar o círculo
+    this.#show('charge', m.jumpCharge > 0.15);             // um toque não chega a piscar o círculo
     this.#set('charge', Math.round(fill * 100) / 100, (v) => { $('charge').style.setProperty('--fill', v); $('charge').className = v >= 1 ? 'full' : ''; });
     ['hand-l', 'hand-r'].forEach((id, i) => {
       const h = m.hands[i];

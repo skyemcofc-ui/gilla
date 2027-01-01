@@ -14,8 +14,9 @@ export const MOVEMENT = {
   friction: 6.5,
   stopSpeed: 2,
   jumpSpeed: 5.7,           // ~1 m de altura
-  jumpChargeTime: 0.99,     // s segurando o espaço no chão até encher o círculo da mira. No meio de um passo de 1/60 s, para a rede não arredondar diferente
+  jumpChargeTime: 0.99,     // s segurando o espaço até encher o círculo da mira. No meio de um passo de 1/60 s, para a rede não arredondar diferente
   jumpChargedSpeed: 10.6,   // ~3,4 m: 3,5 vezes o pulo normal, só com o círculo cheio
+  jumpChargedWait: 0.5,     // soltou cheio no ar: o pulo sai se tocar em algo dentro deste tempo
   coyoteTime: 0.08,         // ainda pula logo depois de sair da borda
   jumpBuffer: 0.1,          // espaço apertado um pouco antes de tocar o chão vale
 
